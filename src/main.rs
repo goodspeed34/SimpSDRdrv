@@ -19,6 +19,7 @@ use web::Hub;
 enum Action {
     Tune(u32),
     Relock,
+    Clear,
     Pin(u32),
     Server(bool),
     Control(bool),
@@ -41,6 +42,7 @@ fn parse(s: &str) -> Option<Action> {
     }
     let n = val.parse::<u32>().ok()?;
     match key {
+        "clear" if n == 1 => Some(Action::Clear),
         "pin" if n <= 90100000 => Some(Action::Pin(n)),
         "server" if n <= 1 => Some(Action::Server(n != 0)),
         "control" if n <= 1 => Some(Action::Control(n != 0)),
@@ -105,6 +107,10 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
         loop {
             match rx.try_recv() {
                 Ok(Action::Pin(hz)) if hz == 0 || hz.abs_diff(prefs.hz) < rate / 2 => skim.pin = hz,
+                Ok(Action::Clear) => {
+                    skim.pin = 0;
+                    hub.activity("clear".into());
+                }
                 Ok(Action::Relock) => reset = true,
                 Ok(Action::Server(on)) => server.start(on, hub),
                 Ok(Action::Control(on)) => server.control(on, hub),
@@ -175,7 +181,7 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
                 ));
             }
             for line in skim.lines() {
-                hub.send(line);
+                hub.activity(line);
             }
             if tick.is_multiple_of(6) {
                 hub.send(format!("fft|{}", skim.spectrum()));

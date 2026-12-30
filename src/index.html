@@ -341,7 +341,7 @@
       grid-template-columns: 1fr 1.25fr;
       gap: 1px;
       background: var(--edge);
-      height: var(--panels, 32vh);
+
       min-height: 130px;
     }
     #panels section {
@@ -352,15 +352,6 @@
     #panels .scroll {
       height: auto;
       flex: 1;
-    }
-    #split {
-      cursor: row-resize;
-      background: #39485a;
-      height: 5px;
-      flex: none;
-    }
-    #split:hover {
-      background: var(--a);
     }
     #state.live,
     #endpoint.running {
@@ -475,12 +466,11 @@
     #panels {
       grid-template-columns: minmax(0, 1fr);
       grid-template-rows: 1fr;
-      height: var(--panels, 37vh);
+
       min-height: 155px;
     }
     #panels.digital {
       grid-template-columns: minmax(0, 44fr) minmax(0, 56fr);
-      height: var(--panels, 48vh);
     }
     #panels .row {
       min-height: 36px;
@@ -637,6 +627,52 @@
         font-size: 11px;
       }
     }
+
+    body:not(.decoder) #panels,
+    body:not(.decoder) #decoderTitle,
+    .decoder header,
+    .decoder #controls,
+    .decoder #plot,
+    .decoder #display > .row:first-child,
+    .decoder footer {
+      display: none;
+    }
+    body.decoder {
+      min-height: 280px;
+    }
+    .decoder #display {
+      flex: none;
+      min-height: 0;
+    }
+    .decoder #panels {
+      flex: 1;
+      min-height: 0;
+    }
+    .decoder #display > .row:last-child {
+      padding: 10px 12px;
+    }
+    .decoder #notice {
+      position: static;
+      flex: 1;
+    }
+    #decoderTitle {
+      font-weight: 600;
+      margin-right: 8px;
+    }
+    body:not(.decoder) #focus button:not(.away)::after {
+      content: " ↗";
+      color: var(--muted);
+    }
+    body:not(.decoder) #focus button.selected {
+      color: inherit;
+      background: #263240;
+      border-color: #465668;
+      box-shadow: none;
+    }
+    body:not(.decoder) #focus button:enabled:hover {
+      color: var(--a);
+      border-color: var(--a);
+    }
   </style>
   <header>
     <svg
@@ -664,7 +700,7 @@
         <button>View</button>
         <div class="menu">
           <button id="waterMenu">✓ Waterfall</button
-          ><button id="panelsMenu">✓ Decoder panels</button>
+          ><button id="panelsMenu">Open decoder window…</button>
           <hr />
           <button id="resetView">Restore layout</button>
         </div>
@@ -838,13 +874,14 @@
       <div id="notice" role="status">Looking for SimpSDR V7…</div>
     </div>
     <div class="row">
-      <button id="skimToggle">Stop decoding</button>
+      <span id="decoderTitle">Decoder</span
+      ><button id="skimToggle">Stop decoding</button>
       <nav id="focus"></nav>
       <span class="right muted" id="help">Automatic mode selection</span>
     </div>
   </section>
-  <div id="split" title="Drag to resize"></div>
-  <div id="panels">
+
+  <div id="panels" hidden>
     <section id="cwPane">
       <div class="row">
         <h2 id="cwTitle">CW stations</h2>
@@ -917,7 +954,8 @@
   </div>
   <footer>
     <span id="state">Scanning</span><span>SimpSDR V7</span
-    ><span id="pll" hidden></span><span id="ownerLabel">Driver tuning</span><span id="bpf"></span
+    ><span id="pll" hidden></span><span id="ownerLabel">Driver tuning</span
+    ><span id="bpf"></span
     ><button class="right" id="endpoint">SpyServer · Stopped</button>
   </footer>
   <dialog id="boot">
@@ -938,6 +976,37 @@
   <script>
     const $ = (id) => document.getElementById(id),
       utc = () => new Date().toISOString().slice(11, 19);
+    const decoderWindow = location.hash.startsWith("#decoder-");
+    if (decoderWindow) {
+      document.body.classList.add("decoder");
+      $("panels").before($("notice"));
+      document.title = "SimpSDRdrv · Decoder";
+    }
+    let popup = null;
+    function openDecoder(mode) {
+      if (decoderWindow) return;
+      const bridge = window.webkit?.messageHandlers?.decoder;
+      if (bridge) {
+        bridge.postMessage(mode);
+        return;
+      }
+      if (window.pywebview?.api?.open_decoder) {
+        window.pywebview.api.open_decoder(mode);
+        return;
+      }
+      const hash = "#decoder-" + mode;
+      if (popup && !popup.closed) popup.location.hash = hash;
+      else
+        popup = window.open(
+          "/" + hash,
+          "SimpSDRdrvDecoder",
+          "popup,width=1080,height=610,resizable=yes",
+        );
+      if (popup) popup.focus();
+      else
+        $("error").textContent =
+          "Allow pop-ups for this local page to open the decoder.";
+    }
     function clock() {
       $("utc").textContent = utc() + " UTC";
     }
@@ -1174,6 +1243,7 @@
           lock(null);
         menu(null);
       }
+      if (decoderWindow) return;
       if (e.ctrlKey && e.key === ",") {
         e.preventDefault();
         $("settings").click();
@@ -1231,54 +1301,27 @@
       $("endpoint").onclick =
         () => $("connection").showModal();
     $("aboutMenu").onclick = () => $("about").showModal();
-    $("clearMenu").onclick = () => {
-      if (locked) send("pin/0");
-      clearCW();
-      $("digital").replaceChildren();
-      filterMessages();
-    };
+    $("clearMenu").onclick = () => send("clear/1");
     $("skimToggle").onclick = $("skimMenu").onclick = () =>
       send("skim/" + Number(!decoding));
     function layout() {
-      $("split").hidden = $("panels").hidden;
       $("waterMenu").textContent =
         ($("water").hidden ? "" : "✓ ") + "Waterfall";
-      $("panelsMenu").textContent =
-        ($("panels").hidden ? "" : "✓ ") + "Decoder panels";
-      draw(spectrum);
-      renderDetail();
-      markers();
+      if (decoderWindow) renderDetail();
+      else {
+        draw(spectrum);
+        markers();
+      }
     }
-    $("panelsMenu").onclick = () => {
-      $("panels").hidden = !$("panels").hidden;
-      layout();
-    };
+    $("panelsMenu").onclick = () => openDecoder(selected);
     $("waterMenu").onclick = () => {
       $("water").hidden = !$("water").hidden;
       layout();
     };
     $("resetView").onclick = () => {
-      $("water").hidden = $("panels").hidden = false;
-      document.body.style.removeProperty("--panels");
+      $("water").hidden = false;
+      $("scale").value = "-60";
       layout();
-    };
-    $("split").onpointerdown = (e) => {
-      e.preventDefault();
-      $("split").setPointerCapture(e.pointerId);
-    };
-    $("split").onpointermove = (e) => {
-      if ($("split").hasPointerCapture(e.pointerId)) {
-        const h =
-          document.querySelector("footer").getBoundingClientRect().top -
-          e.clientY;
-        document.body.style.setProperty(
-          "--panels",
-          Math.max(130, Math.min(h, innerHeight * 0.55)) + "px",
-        );
-        draw(spectrum);
-        renderDetail();
-        markers();
-      }
     };
     controls();
     $("bands").onclick = (e) => {
@@ -1308,13 +1351,19 @@
     const modes = ["CW", "FT8", "FT4", "WSPR"],
       detailBins = new Map(),
       histories = new Map();
-    let selected = "CW",
+    function requestedMode() {
+      const m = location.hash.slice("#decoder-".length);
+      return modes.includes(m) ? m : "CW";
+    }
+    let replaying = true;
+    let pendingMode = decoderWindow ? requestedMode() : null;
+    let selected = decoderWindow ? requestedMode() : "CW",
       locked = null;
     function modeDial(mode) {
       return plan[modes.indexOf(mode)];
     }
     function renderDetail() {
-      if (selected === "CW" || $("detailPane").hidden) return;
+      if (!decoderWindow || selected === "CW" || $("detailPane").hidden) return;
       const canvas = $("detail"),
         bins = detailBins.get(selected) || [];
       const W = canvas.clientWidth,
@@ -1398,6 +1447,11 @@
     function view(mode) {
       const changed = mode !== selected;
       selected = mode;
+      if (decoderWindow) {
+        document.title = "SimpSDRdrv · " + mode + " decoder";
+        if (location.hash !== "#decoder-" + mode)
+          history.replaceState(null, "", "#decoder-" + mode);
+      }
       const cw = mode === "CW";
       $("panels").classList.toggle("digital", !cw);
       $("cwPane").hidden = !cw;
@@ -1423,8 +1477,9 @@
       layout();
     }
     function choose(mode) {
+      pendingMode = mode;
+      if (!decoderWindow) openDecoder(mode);
       if (!active.includes(mode)) {
-        $("panels").hidden = false;
         if (remote || mode === "CW") return;
         let target = modeDial(mode) - 12000;
         if (rate === 96000 && hz >= 24000000 && mode !== "FT8")
@@ -1435,9 +1490,15 @@
         send("tune/" + target);
         return;
       }
-      $("panels").hidden = false;
+      pendingMode = null;
       view(mode);
     }
+    window.onhashchange = () => {
+      if (decoderWindow && plan.length) {
+        pendingMode = requestedMode();
+        view(pendingMode);
+      }
+    };
     function callsign(text) {
       // These are candidate labels from Vail, not verified calls.
       const matches = text
@@ -1453,7 +1514,7 @@
     }
     function markers() {
       const host = $("markers");
-      if (selected !== "CW" || !decoding || !plan.length) {
+      if (decoderWindow || !decoding || !plan.length) {
         host.replaceChildren();
         return;
       }
@@ -1501,7 +1562,8 @@
     function follow() {
       $("stationList").hidden = !!locked;
       $("transcript").hidden = $("unlock").hidden = !locked;
-      $("count").textContent = tracks.size + " tracks · Vail";
+      $("count").textContent =
+        tracks.size + (tracks.size === 1 ? " track" : " tracks") + " · Vail";
       $("cwTitle").textContent = locked
         ? (locked.confirmed ? "Locked · " : "Following · ") +
           (locked.freq / 1000).toFixed(3) +
@@ -1531,10 +1593,13 @@
         box.scrollTop = box.scrollHeight;
       }
     }
-    function lock(t) {
-      send("pin/" + (t?.freq || 0));
+    function lock(t, local = true) {
+      if (local) {
+        pendingMode = null;
+        if (t && !decoderWindow) openDecoder("CW");
+        send("pin/" + (t?.freq || 0));
+      }
       locked = t;
-      $("panels").hidden = false;
       $("transcript").blur();
       $("transcript").textContent = "";
       view("CW");
@@ -1552,12 +1617,23 @@
       $("transcript").textContent = "";
       follow();
     }
-    function decode(a) {
+    function decode(a, stamp = Date.now()) {
       const [mode, type, id] = a;
       if (type === "PIN") {
-        if (locked && +id === locked.freq) {
-          locked.confirmed = true;
+        if (+id === 0) {
+          if (locked) lock(null, false);
+          return;
+        }
+        const t = [...tracks.values()].reverse().find((t) => t.freq === +id);
+        if (t) {
+          t.confirmed = true;
+          if (locked !== t) {
+            const before = selected;
+            lock(t, false);
+            if (replaying && before !== "CW") view(before);
+          }
           follow();
+          markers();
         }
         return;
       }
@@ -1600,7 +1676,7 @@
         t.ended = false;
         t.snr = a[4];
         t.wpm = a[5];
-        t.last = Date.now();
+        t.last = stamp;
         t.text = (t.text + a.slice(6).join("|")).slice(-32768);
         t.call = callsign(t.text.slice(-180)) || t.call;
         const r = t.row;
@@ -1610,12 +1686,14 @@
         r.cells[2].textContent = t.snr;
         r.cells[3].textContent = t.wpm;
         r.cells[4].textContent = t.text.slice(-100);
-        follow();
-        markers();
-      } else if (type === "MSG") {
+        if (!replaying) {
+          follow();
+          markers();
+        }
+      } else if (type === "MSG" && decoderWindow) {
         const dial = modeDial(mode);
         const r = row("digital", [
-          utc(),
+          new Date(stamp).toISOString().slice(11, 19),
           a[3],
           Number(a[4]).toFixed(2),
           +id - dial,
@@ -1625,7 +1703,7 @@
         r.dataset.mode = mode;
         r.dataset.dial = dial;
         if ($("digital").rows.length > 900) $("digital").deleteRow(-1);
-        filterMessages();
+        if (!replaying) filterMessages();
       }
     }
     setInterval(() => {
@@ -1639,7 +1717,7 @@
     }, 2000);
     function state(a) {
       $("relock").disabled = a[0] !== "live";
-      const wasOffline = $("controls").disabled;
+
       const live = ["live", "demo"].includes(a[0]);
       $("controls").disabled = !live;
       $("state").className = live ? "live" : "";
@@ -1652,6 +1730,7 @@
           : "Scanning";
       $("focus").replaceChildren();
       clearCW();
+      $("digital").replaceChildren();
       detailBins.clear();
       histories.clear();
       $("fall").getContext("2d").clearRect(0, 0, 800, 150);
@@ -1669,7 +1748,7 @@
         $("notice").textContent =
           a[0] === "boot" ? "RP2040 boot drive detected" : a[1];
         draw([]);
-        if (a[0] === "boot") {
+        if (!decoderWindow && a[0] === "boot") {
           ticket = a[1];
           if (!$("boot").open) $("boot").showModal();
           const b = document.createElement("button");
@@ -1683,12 +1762,11 @@
       hz = +a[1];
       rate = +a[2];
       active = a[5].trim().split(" ");
-      const wasDecoding = decoding;
       decoding = !!a[5].trim();
-      if (wasOffline || wasDecoding !== decoding) {
-        $("panels").hidden = !decoding;
-        layout();
-      }
+      $("panels").hidden = !decoderWindow || !decoding;
+      if (decoderWindow && !decoding)
+        $("notice").textContent =
+          "Decoding stopped. Click Start decoding to resume.";
       $("bpf").textContent =
         "BPF " +
         (+a[4] ||
@@ -1719,23 +1797,45 @@
       $("help").textContent = !decoding
         ? "Decoding stopped"
         : active.filter((m) => modes.includes(m)).length + " modes running";
-      view(active.includes(selected) ? selected : "CW");
+      const target = active.includes(pendingMode) ? pendingMode : selected;
+      if (active.includes(target)) pendingMode = null;
+      view(active.includes(target) || !decoding ? target : "CW");
     }
     const events = new EventSource("/events");
     events.onmessage = (e) => {
       const a = e.data.split("|");
+      if (a[0] === "history") {
+        decode(a.slice(2), Number(a[1]));
+        return;
+      }
+      if (a[0] === "ready") {
+        replaying = false;
+        follow();
+        markers();
+        filterMessages();
+        return;
+      }
+      if (a[0] === "clear") {
+        clearCW();
+        $("digital").replaceChildren();
+        filterMessages();
+        return;
+      }
       if (a[0] === "pll") {
         $("pll").hidden = !a[1];
         $("pll").textContent = "PLL " + a[1].toLowerCase();
         $("pll").className = a[1] === "Locked" ? "" : "warn";
-      }
-      else if (a[0] === "spy") spy(a);
-      else if (a[0] === "detail") detail(a[1], a[2].split(",").map(Number));
-      else if (a[0] === "fft") fft(a[1].split(",").map(Number));
-      else if (["wait", "boot", "live", "demo"].includes(a[0])) state(a);
+      } else if (a[0] === "spy") spy(a);
+      else if (a[0] === "detail") {
+        if (decoderWindow) detail(a[1], a[2].split(",").map(Number));
+      } else if (a[0] === "fft") {
+        if (!decoderWindow) fft(a[1].split(",").map(Number));
+      } else if (["wait", "boot", "live", "demo"].includes(a[0])) state(a);
       else decode(a);
     };
-    events.onerror = () =>
+    events.onerror = () => {
+      replaying = true;
       state(["wait", "Connection interrupted. Reconnecting…"]);
+    };
   </script>
 </html>

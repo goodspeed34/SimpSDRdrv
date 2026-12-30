@@ -1,17 +1,20 @@
 use super::{Action, parse};
 use std::{
+    collections::VecDeque,
     io::{self, BufRead, BufReader, Read, Write},
     net::TcpListener,
     process::Command,
     sync::{Arc, Mutex, mpsc::SyncSender},
     thread,
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 #[derive(Default)]
 pub struct Data {
     state: String,
     spy: String,
     pll: String,
+    history: VecDeque<String>,
+    pin: Option<String>,
     clients: Vec<SyncSender<String>>,
 }
 #[derive(Clone)]
@@ -35,9 +38,32 @@ impl Hub {
     pub fn state(&self, s: String) {
         let mut d = self.0.lock().unwrap();
         if s != d.state {
+            d.history.clear();
+            d.pin = None;
             d.state = s.clone();
             d.clients.retain(|c| c.try_send(s.clone()).is_ok());
         }
+    }
+    // A decoder opened after reception starts needs the current tuning's
+    // recent messages and selected station. Never retain spectrum frames.
+    pub fn activity(&self, line: String) {
+        let mut d = self.0.lock().unwrap();
+        if line == "clear" {
+            d.history.clear();
+            d.pin = None;
+        } else if line.starts_with("CW|PIN|") {
+            d.pin = Some(line.clone());
+        } else {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis();
+            if d.history.len() == 900 {
+                d.history.pop_front();
+            }
+            d.history.push_back(format!("history|{now}|{line}"));
+        }
+        d.clients.retain(|c| c.try_send(line.clone()).is_ok());
     }
     pub fn send(&self, s: String) {
         self.0
@@ -108,16 +134,23 @@ fn handle(
         ),
         201 => {
             let (sender, rx) = std::sync::mpsc::sync_channel(128);
-            {
+            let history = {
                 let mut d = hub.0.lock().unwrap();
-                sender.send(d.state.clone()).unwrap();
+                let mut initial = vec![d.state.clone(), format!("pll|{}", d.pll)];
                 if !d.spy.is_empty() {
-                    sender.send(d.spy.clone()).unwrap();
+                    initial.push(d.spy.clone());
                 }
-                sender.send(format!("pll|{}", d.pll)).unwrap();
+                initial.extend(d.history.iter().chain(d.pin.iter()).cloned());
                 d.clients.push(sender);
-            }
+                initial
+            };
             write!(out, "{ok}Content-Type: text/event-stream\r\n\r\n")?;
+            // Initial status, replay, then live events in order. Write only
+            // after releasing the shared lock so a slow page cannot stall I/Q.
+            for item in history {
+                writeln!(out, "data: {}\n", item.replace(['\r', '\n'], " "))?;
+            }
+            writeln!(out, "data: ready\n")?;
             loop {
                 match rx.recv_timeout(Duration::from_secs(2)) {
                     Ok(s) => writeln!(out, "data: {}\n", s.replace(['\r', '\n'], " "))?,
@@ -173,6 +206,28 @@ pub fn serve(hub: Hub, tx: SyncSender<Action>) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn decoder_replay_is_bounded_and_follows_tuning() {
+        let hub = Hub(Arc::default());
+        hub.state("live|7042000".into());
+        for i in 0..910 {
+            hub.activity(format!("FT8|MSG|7075000|-4|0.1|test {i}"));
+        }
+        hub.send("fft|1,2".into());
+        hub.activity("CW|PIN|7005000".into());
+        {
+            let d = hub.0.lock().unwrap();
+            assert_eq!(d.history.len(), 900);
+            assert!(d.history.front().unwrap().ends_with("test 10"));
+            assert_eq!(d.pin.as_deref(), Some("CW|PIN|7005000"));
+        }
+        hub.state("live|14054000".into());
+        assert!(hub.0.lock().unwrap().pin.is_none());
+        assert!(hub.0.lock().unwrap().history.is_empty());
+        hub.activity("CW|TEXT|1|14012000|3|22|CQ".into());
+        hub.activity("clear".into());
+        assert!(hub.0.lock().unwrap().history.is_empty());
+    }
     #[test]
     fn http() {
         let (tx, rx) = std::sync::mpsc::sync_channel(2);

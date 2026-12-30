@@ -16,12 +16,14 @@ The server implements SpyServer 2.0 I/Q streaming at the V7 capture rate in UInt
 
 The main spectrum uses a fixed vertical scale. Select **Scale** to change the upper limit. The blue shading marks the nominal CW range. Green, violet and amber mark FT8, FT4 and WSPR. Point to a trace to read the frequency.
 
-- **CW** shows a full-width station list and labeled frequency lines. Click a line, label or row to lock Vail to that pitch and open the transcript below the spectrum. This leaves the receiver center and SpyServer unchanged. Gold marks the selection. Gray indicates a pause. Callsigns are candidates extracted from decoded text and may contain errors.
+Click **CW**, **FT8**, **FT4** or **WSPR** below the waterfall to open the separate decoder window. You can also use **View → Open decoder window**. Selecting another mode reuses the window. Closing it leaves the receiver, decoding and SpyServer running. Up to 900 recent decoder events are retained in memory for the current tuning. Use **Skimmer → Clear activity** to clear them.
+
+- **CW** shows the station list in the decoder window. Click a frequency line or label on the main spectrum, or a row in the list, to lock Vail to that pitch and open the transcript in the decoder window. This leaves the receiver center and SpyServer unchanged. Gold marks the selection. Gray indicates a pause. Callsigns are candidates extracted from decoded text and may contain errors.
 - The transcript stays open after the signal ends. Click inside it to freeze the text for reading, then click outside to resume following. **Esc** or **Unlock** releases the pitch. A new receiver tuning or decoder restart resets the station list and lock.
 - **FT8**, **FT4** and **WSPR** each show a detailed spectrum and waterfall on the left, with only that mode's messages on the right. The Hz column is the audio offset from the displayed USB dial. The kHz column is the absolute RF frequency. FT8 and FT4 span 0–3000 Hz with 2.5 Hz bins. WSPR spans 1400–1600 Hz with 0.5 Hz bins.
 - Switch between in-range modes without interrupting the other decoders. A **Tune** prefix indicates that selecting the mode moves the receiver. The driver prevents these retunes while a connected client owns the frequency. Retuning starts new decoder slots.
 
-Select a band to restore its primary window. Drag the divider to resize the activity area.
+Select a band to restore its primary window. Move or resize the decoder window independently of the receiver.
 
 | Band | Center MHz | FT8 USB MHz | FT4 USB MHz | WSPR USB MHz | Digital modes at startup on this band |
 | --- | ---: | ---: | ---: | ---: | --- |
@@ -34,7 +36,7 @@ One V7 captures 96 kHz at a time. The 15 m alternate center of 21.114 MHz covers
 
 **Receiver → Receiver settings** opens a dialog for manual tuning in 1 Hz steps, 0 or 20 dB attenuation, a filter override and LO error correction. Enter positive ppm if the oscillator runs high. The default is zero. Use a measured value for your board. New tuning restores automatic filtering. Settings last until the app closes. Exiting leaves the radio at its last settings.
 
-Press F to tune or Ctrl+, for receiver settings. The View menu controls the waterfall, decoder panels and layout reset.
+Press F to tune or Ctrl+, for receiver settings. The View menu controls the waterfall, decoder window and layout reset.
 
 ## Oscillator status and recovery
 
