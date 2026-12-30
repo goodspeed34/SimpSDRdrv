@@ -1,5 +1,6 @@
 mod boot;
 mod device;
+mod pll;
 mod skim;
 mod spy;
 mod web;
@@ -17,6 +18,7 @@ use web::Hub;
 #[derive(Debug, PartialEq)]
 enum Action {
     Tune(u32),
+    Relock,
     Pin(u32),
     Server(bool),
     Control(bool),
@@ -43,6 +45,7 @@ fn parse(s: &str) -> Option<Action> {
         "server" if n <= 1 => Some(Action::Server(n != 0)),
         "control" if n <= 1 => Some(Action::Control(n != 0)),
         "skim" if n <= 1 => Some(Action::Skim(n != 0)),
+        "relock" if n == 1 => Some(Action::Relock),
         "tune" if (4762000..=90000000).contains(&n) => Some(Action::Tune(n)),
         "pad" if matches!(n, 0 | 20) => Some(Action::Pad(n)),
         "filter" if matches!(n, 0 | 40 | 20 | 15 | 10) => Some(Action::Filter(n)),
@@ -56,20 +59,21 @@ struct Settings {
     tenth_ppm: i32,
     skim: bool,
 }
-fn check(s: &str, hz: u32) -> Result<u32> {
-    let field = |prefix: &str| s.split_whitespace().find_map(|x| x.strip_prefix(prefix));
-    if field("LO=").and_then(|n| n.parse().ok()) != Some(hz)
-        || field("MS=0x")
-            .and_then(|n| u8::from_str_radix(n, 16).ok())
-            .is_none_or(|x| x & 0xa8 != 0)
-    {
-        return Err("Oscillator did not lock. Check V7 power.");
+fn configure(r: &Radio, prefs: &Settings, lo: u32, reset: bool) -> Result<u32> {
+    let rate = pll::tune(|cmd| r.ask(cmd), lo, reset)?;
+    if prefs.filter != 0 {
+        r.ask(&format!("bpf {}", prefs.filter))?;
     }
-    match field("RATE=") {
-        Some("96000") => Ok(96000),
-        Some("48000") => Ok(48000),
-        _ => Err("Unsupported V7 sample rate."),
+    let switches = r.ask(&format!("att {}", prefs.pad))?;
+    let filter = if prefs.filter == 0 {
+        [40, 20, 15, 10][band(lo)]
+    } else {
+        prefs.filter
+    };
+    if switches != format!("OK BPF={filter}m ATT={}", prefs.pad) {
+        return Err("Filter or attenuator did not respond.");
     }
+    Ok(rate)
 }
 fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Action>) -> Result<()> {
     let mut server = spy::Server::default();
@@ -79,20 +83,7 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
             .round()
             .clamp(4761905., 90000000.) as u32;
         let rate = if let Some(r) = &r {
-            r.ask(&format!("lo {lo}"))?;
-            if prefs.filter != 0 {
-                r.ask(&format!("bpf {}", prefs.filter))?;
-            }
-            let switches = r.ask(&format!("att {}", prefs.pad))?;
-            let filter = if prefs.filter == 0 {
-                [40, 20, 15, 10][band(lo)]
-            } else {
-                prefs.filter
-            };
-            if switches != format!("OK BPF={filter}m ATT={}", prefs.pad) {
-                return Err("Filter or attenuator did not respond.");
-            }
-            check(&r.ask("radio")?, lo)?
+            configure(r, prefs, lo, false)?
         } else {
             96000
         };
@@ -103,11 +94,18 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
             None
         };
         let mut iq = vec![0.; rate as usize / 50];
+        let mut monitor = pll::Monitor::default();
+        let mut blocks = 0u64;
+        let mut reset = false;
+        if r.is_some() {
+            hub.pll("Locked");
+        }
         let mut tick = 0u64;
         let mut next = Instant::now();
         loop {
             match rx.try_recv() {
                 Ok(Action::Pin(hz)) if hz == 0 || hz.abs_diff(prefs.hz) < rate / 2 => skim.pin = hz,
+                Ok(Action::Relock) => reset = true,
                 Ok(Action::Server(on)) => server.start(on, hub),
                 Ok(Action::Control(on)) => server.control(on, hub),
                 Ok(Action::Skim(on)) => {
@@ -187,10 +185,28 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
                     hub.send(detail);
                 }
             }
-            if tick.is_multiple_of(200)
-                && let Some(r) = &r
-            {
-                check(&r.ask("radio")?, lo)?;
+            blocks += 1;
+            if let Some(r) = &r {
+                if !reset && monitor.due(blocks) {
+                    match monitor.observe(blocks, &r.ask("radio")?, lo, rate)? {
+                        pll::State::Locked => hub.pll("Locked"),
+                        pll::State::Checking => hub.pll("Checking"),
+                        pll::State::Recover => reset = true,
+                    }
+                }
+                if reset {
+                    hub.pll("Relocking");
+                    // Discard audio captured while the synthesizer is muted. Keep
+                    // the server, tuning owner, Vail lock and decoder processes.
+                    drop(audio.take());
+                    if configure(r, prefs, lo, true)? != rate {
+                        return Err("V7 rate changed. Reconnecting…");
+                    }
+                    audio = Some(Audio::open(rate)?);
+                    monitor = pll::Monitor::default();
+                    reset = false;
+                    hub.pll("Locked");
+                }
             }
         }
     }
@@ -249,6 +265,7 @@ fn run(hub: Hub, rx: Receiver<Action>, demo: bool) {
             Err(e) => e,
         };
         offered = None;
+        hub.pll("");
         spy::Server::default().publish(&hub, "");
         hub.state(format!("wait|{msg}"));
         thread::sleep(Duration::from_secs(1));
@@ -272,10 +289,5 @@ mod tests {
         for s in ["pad/1", "tune/0", "filter/30", "tune/90000001", "bootsel/1"] {
             assert!(parse(s).is_none())
         }
-        assert_eq!(
-            check("OK LO=7042000 MS=0x01 RATE=96000", 7042000),
-            Ok(96000)
-        );
-        assert!(check("OK LO=7042000 MS=0xA8 RATE=96000", 7042000).is_err());
     }
 }

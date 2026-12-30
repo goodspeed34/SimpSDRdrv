@@ -134,6 +134,9 @@ impl Radio {
             return Err("No USB reply. Reconnecting…");
         }
         let s = String::from_utf8_lossy(&b[..n as usize]);
+        if s.starts_with("ERR LO") {
+            return Err(crate::pll::LO_FAILED);
+        }
         if !s.starts_with("OK ") {
             return Err("Receiver rejected command. Retrying…");
         }
@@ -291,6 +294,9 @@ fn serial_command(mut f: &std::fs::File, cmd: &str) -> Result<String> {
         offset += n;
         if b[..offset].contains(&b'\n') {
             let reply = String::from_utf8_lossy(&b[..offset]).trim().to_owned();
+            if reply == "ERR LO" {
+                return Err(crate::pll::LO_FAILED);
+            }
             if reply.starts_with("OK ") {
                 return Ok(reply);
             }

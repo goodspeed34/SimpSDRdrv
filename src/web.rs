@@ -11,11 +11,20 @@ use std::{
 pub struct Data {
     state: String,
     spy: String,
+    pll: String,
     clients: Vec<SyncSender<String>>,
 }
 #[derive(Clone)]
 pub struct Hub(pub Arc<Mutex<Data>>);
 impl Hub {
+    pub fn pll(&self, status: &str) {
+        let mut d = self.0.lock().unwrap();
+        if status != d.pll {
+            d.pll = status.to_owned();
+            d.clients
+                .retain(|c| c.try_send(format!("pll|{status}")).is_ok());
+        }
+    }
     pub fn spy(&self, s: String) {
         let mut d = self.0.lock().unwrap();
         if d.spy != s {
@@ -105,6 +114,7 @@ fn handle(
                 if !d.spy.is_empty() {
                     sender.send(d.spy.clone()).unwrap();
                 }
+                sender.send(format!("pll|{}", d.pll)).unwrap();
                 d.clients.push(sender);
             }
             write!(out, "{ok}Content-Type: text/event-stream\r\n\r\n")?;

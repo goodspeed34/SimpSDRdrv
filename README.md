@@ -36,6 +36,12 @@ One V7 captures 96 kHz at a time. The 15 m alternate center of 21.114 MHz covers
 
 Press F to tune or Ctrl+, for receiver settings. The View menu controls the waterfall, decoder panels and layout reset.
 
+## Oscillator status and recovery
+
+The footer shows the V7 PLL status. After a tune the driver checks for two consecutive good frequency and lock reports before opening audio. During reception it checks every 500 ms. **PLL checking** means a readback was unexpected. Audio continues while the driver checks again every 30 ms. A single transient SYS_INIT flag does not restart the radio.
+
+Five consecutive bad reports trigger **PLL relocking**. The driver mutes the LO, reprograms the clocks, verifies lock, restores the selected filter and attenuator, and resumes capture. SpyServer stays connected during successful recovery, with a brief gap in samples. **Receiver → Relock oscillator** performs the same reset manually. If recovery fails, automatic USB discovery resumes. The PLL indicator reflects firmware status and cannot measure absolute frequency error or I/Q phase.
+
 ## Firmware recovery
 
 When no V7 is available, the app looks for a mounted RP2040 USB drive with a matching INFO_UF2.TXT. Mount the drive if the OS does not do this automatically. An RP2040 bootloader cannot identify the attached radio model. Disconnect unrelated boot drives and confirm **Install on my V7** only for a V7. The app writes the included UF2, waits for the board to restart and resumes discovery. Cancel leaves the drive unchanged. If a write fails, check drive access and reconnect the board before retrying.

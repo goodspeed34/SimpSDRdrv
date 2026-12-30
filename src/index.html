@@ -657,6 +657,7 @@
           <button id="settings">Receiver settings… <kbd>Ctrl+,</kbd></button>
           <hr />
           <button id="padMenu">20 dB attenuator</button>
+          <button id="relock" disabled>Relock oscillator</button>
         </div>
       </div>
       <div>
@@ -916,7 +917,7 @@
   </div>
   <footer>
     <span id="state">Scanning</span><span>SimpSDR V7</span
-    ><span id="ownerLabel">Driver tuning</span><span id="bpf"></span
+    ><span id="pll" hidden></span><span id="ownerLabel">Driver tuning</span><span id="bpf"></span
     ><button class="right" id="endpoint">SpyServer · Stopped</button>
   </footer>
   <dialog id="boot">
@@ -1216,6 +1217,7 @@
       $("mhz").focus();
       $("mhz").select();
     };
+    $("relock").onclick = () => send("relock/1");
     $("atten").onclick = $("padMenu").onclick = () =>
       send("pad/" + ($("pad").value === "0" ? 20 : 0));
     $("server").onclick = $("serverMenu").onclick = () =>
@@ -1636,6 +1638,7 @@
       markers();
     }, 2000);
     function state(a) {
+      $("relock").disabled = a[0] !== "live";
       const wasOffline = $("controls").disabled;
       const live = ["live", "demo"].includes(a[0]);
       $("controls").disabled = !live;
@@ -1721,7 +1724,12 @@
     const events = new EventSource("/events");
     events.onmessage = (e) => {
       const a = e.data.split("|");
-      if (a[0] === "spy") spy(a);
+      if (a[0] === "pll") {
+        $("pll").hidden = !a[1];
+        $("pll").textContent = "PLL " + a[1].toLowerCase();
+        $("pll").className = a[1] === "Locked" ? "" : "warn";
+      }
+      else if (a[0] === "spy") spy(a);
       else if (a[0] === "detail") detail(a[1], a[2].split(",").map(Number));
       else if (a[0] === "fft") fft(a[1].split(",").map(Number));
       else if (["wait", "boot", "live", "demo"].includes(a[0])) state(a);
