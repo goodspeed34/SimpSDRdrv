@@ -189,13 +189,6 @@ impl Extractor {
                     t.finish(&mut spots);
                 }
             }
-            ["CW", "SPOT", call, hz, db, wpm, role]
-                if valid_call(call) && matches!(*role, "CQ" | "DE" | "") =>
-            {
-                if let (Ok(hz), Ok(db), Ok(wpm)) = (hz.parse(), db.parse(), wpm.parse()) {
-                    spots.push(cw(call.to_string(), hz, db, wpm, role));
-                }
-            }
             _ => spots.extend(digital(&fields)),
         }
         spots

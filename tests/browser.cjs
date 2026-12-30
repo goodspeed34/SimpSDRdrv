@@ -1,0 +1,115 @@
+// Optional browser integration test. No display or WebView is needed.
+const { chromium } = require("playwright-core");
+const assert = require("node:assert/strict");
+const { spawn, execFileSync } = require("node:child_process");
+const { once } = require("node:events");
+
+async function test() {
+  const env = { ...process.env };
+  delete env.DISPLAY;
+  delete env.WAYLAND_DISPLAY;
+  const server = spawn(
+    process.env.EXE || "target/release/SimpSDRdrv",
+    ["--demo", "--headless"],
+    { env, stdio: ["ignore", "pipe", "inherit"] },
+  );
+  let browser;
+  const errors = [];
+  try {
+    const [data] = await once(server.stdout, "data");
+    const url = String(data).trim().split(/\s+/).at(-1);
+    browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM || "/usr/bin/ungoogled-chromium",
+      headless: true,
+      env,
+    });
+    const context = await browser.newContext({
+      viewport: { width: 1120, height: 720 },
+    });
+    context.setDefaultTimeout(6000);
+    context.on("page", (p) =>
+      p.on("pageerror", (e) => {
+        errors.push(e.message);
+        console.error(e);
+      }),
+    );
+    const main = await context.newPage();
+    await main.goto(url);
+    await main.waitForSelector('#focus [data-mode="CW"]');
+    function workers() {
+      const lines = execFileSync(
+        "ps",
+        ["--ppid", String(server.pid), "-o", "pid=,args="],
+        { encoding: "utf8" },
+      )
+        .trim()
+        .split("\n");
+      assert.equal(lines.length, 4, lines.join("\n"));
+      for (const mode of ["CW", "FT8", "FT4", "WSPR"])
+        assert.equal(
+          lines.filter((l) => l.includes("--decoder " + mode)).length,
+          1,
+        );
+      return lines.map((l) => l.trim().split(/\s+/)[0]);
+    }
+    const before = workers();
+    const [cw] = await Promise.all([
+      main.waitForEvent("popup"),
+      main.click('#focus [data-mode="CW"]'),
+    ]);
+    const second = await context.newPage();
+    await second.goto(url + "#decoder-CW");
+    await cw.waitForSelector("#cwFall");
+    await cw.evaluate(() => cwChart.reveal(7054500));
+    await cw.waitForFunction(() => {
+      const c = $("cwFall");
+      return (
+        c
+          .getContext("2d")
+          .getImageData(c.width - 1, Math.floor(c.height / 2), 1, 1).data[0] >
+        200
+      );
+    });
+    const box = await cw.locator("#cwFall").boundingBox();
+    await cw.mouse.click(
+      box.x + box.width / 2,
+      box.y + Math.floor(box.height / 2),
+    );
+    for (const page of [cw, main, second])
+      await page.waitForFunction(
+        () => locked?.confirmed && Math.abs(locked.freq - 7054500) < 10,
+      );
+    await cw.evaluate(() =>
+      decode("CW|TEXT|7|7054500|17|21|CQ CQ DE K1ABC K1ABC K".split("|")),
+    );
+    await cw.waitForSelector("#cwMap button");
+    assert.match(await cw.innerText("#transcript"), /K1ABC/);
+    if (process.env.SCREENSHOT)
+      await cw.screenshot({ path: process.env.SCREENSHOT });
+    await cw.keyboard.press("F4");
+    await cw.waitForSelector("#cwList[open]");
+    await cw.keyboard.press("Escape");
+    await second.click("#unlock");
+    await main.waitForFunction(() => !locked);
+    for (const mode of ["FT8", "FT4", "WSPR", "CW"]) {
+      await cw.click('#focus [data-mode="' + mode + '"]');
+      await cw.waitForFunction((m) => selected === m, mode);
+    }
+    assert.deepEqual(workers(), before);
+    await cw.close();
+    await second.close();
+    assert.deepEqual(workers(), before);
+    assert.deepEqual(errors, []);
+    console.log(
+      "Shared CW lock, waterfall, transcript, mode switching and worker PIDs verified",
+      before,
+    );
+  } finally {
+    await browser?.close();
+    server.kill();
+  }
+}
+test().catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});

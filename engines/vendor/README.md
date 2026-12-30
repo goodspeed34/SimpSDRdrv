@@ -27,16 +27,8 @@ FT4 for `CQ K1ABC FN42`, FT8 and FT4 for `CQ W9XYZ EN50`, and WSPR for
 `K1ABC FN42 37`. The tests synthesize baseband samples from those fixed
 symbols and generate Morse timing independently.
 
-## Native CW window and digital display data
+## Digital display data
 
-* [Morse Skimmer 0.5.0](https://github.com/goodspeed34/morseskimmer/tree/7684738aab2d2fb80194c2c3f8c93ec69cf0143c)
-  supplies the native wxWidgets window, Vail adapter, charts, controls,
-  translations and tools under GPL-3.0-or-later. SimpSDRdrv changes include
-  a library entry point, isolated settings, the V7 pipe in `src/v7.h`,
-  receiver and tuning integration in `src/wx_main.cpp`, and embedded
-  translations. Both CW paths share this repository's Vail sources.
-  The alternate libmorsedec engine and SIMDe headers are included with
-  their notices. See [upstream dependencies](morse/THIRD-PARTY.md).
 * `cty.dat` is Jim Reisert AD1C's country file from the local Debian
   hamradio-files package, as used by WSJT-X. See [its license](cty.LICENSE).
   The results view is an independent HTML implementation based on the

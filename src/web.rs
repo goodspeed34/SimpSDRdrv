@@ -18,10 +18,24 @@ pub struct Data {
     history: VecDeque<String>,
     pin: Option<String>,
     clients: Vec<SyncSender<String>>,
+    cw: Vec<SyncSender<Arc<str>>>,
 }
 #[derive(Clone)]
 pub struct Hub(pub Arc<Mutex<Data>>);
 impl Hub {
+    pub fn cw_active(&self) -> bool {
+        !self.0.lock().unwrap().cw.is_empty()
+    }
+    pub fn cw_column(&self, column: String) {
+        let frame: Arc<str> = column.into();
+        self.0.lock().unwrap().cw.retain(|tx| {
+            // Drop display columns for a slow viewer without losing text.
+            !matches!(
+                tx.try_send(frame.clone()),
+                Err(std::sync::mpsc::TrySendError::Disconnected(_))
+            )
+        });
+    }
     pub fn start_cluster(&self) {
         let tx = cluster::start(self);
         self.0.lock().unwrap().spots = Some(tx);
@@ -120,6 +134,7 @@ fn route(headers: &str, host: &str, tx: &SyncSender<Action>, hub: &Hub) -> u16 {
     match first {
         "GET / HTTP/1.1" => 200,
         "GET /events HTTP/1.1" => 201,
+        "GET /events/cw HTTP/1.1" => 203,
         "GET /cty.dat HTTP/1.1" => 202,
         _ => {
             if field("Origin") != Some(&format!("http://{host}")) || field("X-SimpSDR") != Some("1")
@@ -150,11 +165,6 @@ fn route(headers: &str, host: &str, tx: &SyncSender<Action>, hub: &Hub) -> u16 {
         }
     }
 }
-fn native_cw() -> bool {
-    !cfg!(target_os = "linux")
-        || std::env::var_os("DISPLAY").is_some()
-        || std::env::var_os("WAYLAND_DISPLAY").is_some()
-}
 fn handle(
     stream: impl Read + Write,
     host: &str,
@@ -180,16 +190,29 @@ fn handle(
             "{ok}Content-Type: text/html; charset=utf-8\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'\r\n\r\n{}",
             include_str!("index.html")
                 .replace("/* RESULTS_JS */", include_str!("results.js"))
-                .replace(
-                    "/* NATIVE_CW */ false",
-                    if native_cw() { "true" } else { "false" }
-                )
+                .replace("/* CW_JS */", include_str!("cw.js"))
         ),
         202 => write!(
             out,
             "{ok}Content-Type: text/plain; charset=utf-8\r\n\r\n{}",
             include_str!("../engines/vendor/cty.dat")
         ),
+        203 => {
+            let (tx, rx) = std::sync::mpsc::sync_channel(4);
+            hub.0.lock().unwrap().cw.push(tx);
+            write!(
+                out,
+                "{ok}Content-Type: text/event-stream\r\n\r\n: connected\n\n"
+            )?;
+            loop {
+                match rx.recv_timeout(Duration::from_secs(2)) {
+                    Ok(frame) => writeln!(out, "data: {frame}\n")?,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => writeln!(out, ": ping\n")?,
+                    Err(_) => return Ok(()),
+                }
+                out.flush()?;
+            }
+        }
         201 => {
             let (sender, rx) = std::sync::mpsc::sync_channel(128);
             let history = {
@@ -225,7 +248,23 @@ fn handle(
     }
 }
 pub fn serve(hub: Hub, tx: SyncSender<Action>) -> io::Result<()> {
-    let listener = TcpListener::bind(("127.0.0.1", 0))?;
+    let mut args = std::env::args().skip(1);
+    let mut port = 0u16;
+    let mut browser = false;
+    let mut headless = false;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--port" => {
+                port = args.next().and_then(|s| s.parse().ok()).ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidInput, "Expected --port PORT")
+                })?
+            }
+            "--browser" => browser = true,
+            "--headless" => headless = true,
+            _ => {}
+        }
+    }
+    let listener = TcpListener::bind(("127.0.0.1", port))?;
     let host = listener.local_addr()?.to_string();
     let url = format!("http://{host}/");
     println!("SimpSDR V7   {url}");
@@ -241,17 +280,7 @@ pub fn serve(hub: Hub, tx: SyncSender<Action>) -> io::Result<()> {
             });
         }
     });
-    if !std::env::args().any(|s| s == "--headless") {
-        if !std::env::args().any(|s| s == "--browser") {
-            let python = if cfg!(windows) { "python" } else { "python3" };
-            if Command::new(python)
-                .args(["-c", include_str!("window.py"), &url])
-                .status()
-                .is_ok_and(|s| s.success())
-            {
-                return Ok(());
-            }
-        }
+    if browser && !headless {
         #[cfg(target_os = "linux")]
         let _ = Command::new("xdg-open").arg(&url).spawn();
         #[cfg(target_os = "macos")]

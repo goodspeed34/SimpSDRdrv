@@ -1,6 +1,16 @@
 # SimpSDRdrv for SimpSDR V7
 
-Connect one V7 and launch **SimpSDRdrv** (SimpSDRdrv.exe on Windows). The app opens a local WebView, tunes 40 m, bypasses the attenuator and starts receiving. It retries automatically after disconnection. Close other SDR programs first. Keep the PC clock synchronized for digital decoding.
+Connect one V7 and launch **SimpSDRdrv** (SimpSDRdrv.exe on Windows). Open the printed URL in a browser. The driver tunes 40 m, bypasses the attenuator and starts receiving immediately, even with no browser open. It retries automatically after disconnection. Close other SDR programs first. Keep the PC clock synchronized for digital decoding.
+
+## Headless operation
+
+The interface is HTML with Server-Sent Events (SSE). No display, WebView, Python or desktop session is required on the receiver. By default the server selects a free loopback port. Use a fixed port for a service or an SSH tunnel.
+
+```sh
+./SimpSDRdrv --headless --port 8080
+```
+
+Open `http://127.0.0.1:8080/`. To use a different computer, run `ssh -N -L 8080:127.0.0.1:8080 user@receiver` there and open the same URL on that computer. The receiver controls stay on loopback. Use `--browser` to launch the local default browser explicitly. Use `--demo` for a synthetic tone 12.5 kHz above center without accessing USB. Ctrl+C stops the server.
 
 ## Stream to SDR++ or SDR Console
 
@@ -16,24 +26,24 @@ The server implements SpyServer 2.0 I/Q streaming at the V7 capture rate in UInt
 
 SimpSDRdrv starts a read-only Telnet DX cluster at **127.0.0.1:7300**. Add that host and port to your logger, connect and enter your callsign at the prompt. No password is needed. Live spots start immediately. Click **DX Cluster** in the status bar to see the endpoint, connection count, spot count and latest spot.
 
-- The driver combines CW from background Vail and the open Morse Skimmer window with FT8, FT4 and WSPR. It feeds all connected clients regardless of the selected display or CQ filter. Digital spots identify the transmitting call in directed exchanges and use the UTC slot time. Reports without a recognizable sender are skipped. CW calls are estimates. Repeats within 20 Hz and 10 seconds are combined unless a new CQ is detected.
+- The driver combines the shared Vail CW stream with FT8, FT4 and WSPR. It feeds all connected clients regardless of the selected display or CQ filter. Digital spots identify the transmitting call in directed exchanges and use the UTC slot time. Reports without a recognizable sender are skipped. CW calls are estimates. Repeats within 20 Hz and 10 seconds are combined unless a new CQ is detected.
 - **DX Cluster → Connection and settings** changes the spotter ID (default `SIMPSDR`) and TCP port for the session. Changing port or network scope disconnects clients. For a logger on a trusted LAN, enable **Allow connections from other computers** and connect using the receiver computer's IPv4 address. This opens an unencrypted, unauthenticated feed on all IPv4 interfaces. No spot upload, public upstream connection, or remote tuning is enabled.
 - Up to 16 clients may log in. `SH/DX 20` returns the 20 newest spots from a 500-spot history. `SET/NODX` pauses live delivery for that client, `SET/DX` resumes it and `BYE` disconnects. Retuning or stopping the listener keeps history. **Skimmer → Clear activity** clears it.
-- Keep Morse Skimmer's independent CW-only Telnet server off or assign it a different port. The driver feed works with both decoder windows closed.
+- The feed works with all browser windows closed.
 
 ## Using the receiver
 
 The main spectrum uses a fixed vertical scale. Select **Scale** to change the upper limit. The blue shading marks the nominal CW range. Green, violet and amber mark FT8, FT4 and WSPR. Point to a trace to read the frequency.
 
-Click **CW** below the waterfall to open Morse Skimmer. **FT8**, **FT4** and **WSPR** share a separate digital results window. Both windows can stay open at once. Closing either leaves the receiver, background decoding and SpyServer running. **Skimmer → Clear activity** clears the current history and resets the open CW session.
+Click **CW**, **FT8**, **FT4** or **WSPR** to open a separate browser window. You can also open `/#decoder-CW` directly, replacing CW with the desired mode. Closing a page leaves reception, decoding and both network services running.
 
-### Morse Skimmer
+### CW skimmer
 
-- The native window uses Morse Skimmer 0.5.0 and Vail. Click a trace or bandmap label to read its transcript. Shift-click to pin a frequency through gaps. Click **Unpin frequency** to release it. Drag or scroll the waterfall to pan. **View** includes level, text size and bandmap controls.
-- **F2** pauses or resumes the native receiver. **F3** opens Band Scope, **F4** opens Callsigns and **F5** opens Stats. **Ctrl+F** tunes the V7. **QSY** tunes to a selection. When you configure an external CAT radio, the radio receives these tuning commands. The V7 always respects SpyServer tuning ownership.
-- Click a marker on the main spectrum to bring up Morse Skimmer centered and pinned on that signal. **Esc** in the main window clears the driver selection. A new selection in the skimmer stays local to that window.
-- The linked window receives 48 or 96 kHz stereo I/Q directly from the driver. Its own session starts when opened. The main spectrum's background Vail instance continues independently, so the two can show different histories and callsigns. Callsigns can contain errors. The linked window follows V7 input, rate and center changes. Profiles are separate from the standalone app. Auxiliary radio and logger integrations may require their own software.
-- On a Linux host without a graphical display, the browser offers the simpler CW station list and transcript.
+One Vail worker decodes the entire passband. The receiver page, CW pages and DX cluster share the same calls and one frequency lock. New pages replay up to 900 recent events for the current tuning. Changing the lock in any page changes it for everyone. **Skimmer → Clear activity** resets the shared history and lock.
+
+- Click a trace or station label to lock and read its transcript. Shift-click to pin the exact frequency. Press **Esc** to unpin. Click inside the transcript to pause scrolling while reading.
+- The waterfall shows frequency vertically and time horizontally. Drag or scroll to pan. Click the band scope to jump to a different part of the passband. Span, colors and transcript font are local display settings.
+- **F2** toggles decoding for all modes. **F3** toggles the scope, **F4** lists stations and **F5** opens statistics. **Ctrl+F** tunes the V7. **QSY** tunes to the selected station if the driver owns tuning.
 
 ### Digital results
 
@@ -71,16 +81,16 @@ The embedded v7.uf2 comes from the local SimpSDRfw_v7/build/simpsdr.uf2 bench bu
 
 ## Build and run
 
-Use a recent stable Rust toolchain, GNU Make, C and C++17 compilers, pthreads, gettext, pkg-config and wx-config. Debian/Ubuntu packages include `build-essential gettext pkg-config libwxgtk3.2-dev libboost-dev libgl-dev libcairo2-dev libcurl4-openssl-dev libpulse-dev portaudio19-dev libhidapi-dev libfftw3-dev`. For the Linux WebView use python3-gi and gir1.2-webkit2-4.1. Alternatively install pywebview with a working backend. The default browser opens if the native window is unavailable.
+Use stable Rust, GNU Make, a GNU-compatible C compiler with pthreads and pkg-config. Debian/Ubuntu packages include `build-essential pkg-config portaudio19-dev libhidapi-dev libfftw3-dev`.
 
 ```sh
 cargo build --release
 ./target/release/SimpSDRdrv
 ```
 
-Distribute only **SimpSDRdrv**. The binary contains all four decoder entry points, the native CW window, firmware, digital interface and country data. The driver starts copies of itself for isolated decoder processes. The plain Cargo executable uses host shared libraries. For a single Linux x86-64 AppImage, install squashfs-tools and run `APPIMAGE_RUNTIME=/path/to/type2-runtime packaging/linux.sh` with an XZ-enabled runtime. Ship `target/dist/SimpSDRdrv`. The package includes wxWidgets, PortAudio, HIDAPI, FFTW and JACK. It expects a compatible Linux desktop with GTK 3, OpenGL, PulseAudio libraries, libcurl and FUSE or AppImage extraction support.
+Distribute only **SimpSDRdrv**. This executable contains the four decoder entry points, web interface, firmware and country data. The driver starts one worker per active mode using the same executable. Only the receiver starts workers. Browser connections subscribe to existing streams.
 
-The optional window launcher is embedded in the Rust binary. Browser mode needs no Python. Use --browser to open the browser, --headless to print the loopback URL, or --demo to run a synthetic +12.5 kHz signal without touching any USB device. Stop the browser or headless server with Ctrl+C in its terminal.
+The plain Cargo executable uses host shared libraries. For a Linux x86-64 AppImage, install squashfs-tools and run `APPIMAGE_RUNTIME=/path/to/type2-runtime packaging/linux.sh` with an XZ-enabled runtime. Ship `target/dist/SimpSDRdrv`. It includes PortAudio, HIDAPI, FFTW and JACK and needs a compatible Linux system with audio libraries and FUSE or AppImage extraction support.
 
 Linux tries the V7 USB serial port first, then HID. The account needs access to the serial port or hidraw and the stereo input. On macOS and Windows the control path uses HID. Grant microphone access for the V7 input. For macOS use a native compiler with the libraries on the header and link search paths. For Windows use a native MinGW-w64 GNU Rust environment with pthreads and matching libraries. Only Linux has been tested on hardware. The computer must expose a stereo input containing SimpSDR v7 in its name.
 
@@ -92,7 +102,7 @@ Rust owns discovery, tuning, audio capture, FFT, USB sideband extraction, proces
 cargo test --release
 cargo clippy --release --all-targets -- -D warnings
 node tests/results.cjs
-tests/window.sh  # Linux, with Xvfb, xdotool, curl and xauth
+node tests/browser.cjs  # optional Linux test with playwright-core and CHROMIUM set to a Chromium executable
 (cd target/release && python3 ../../engines/tests/signals.py)
 ```
 

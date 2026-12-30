@@ -1,5 +1,6 @@
 mod boot;
 mod cluster;
+mod cw;
 mod device;
 mod native;
 mod pll;
@@ -22,7 +23,6 @@ enum Action {
     Tune(u32),
     Relock,
     Clear,
-    Morse,
     Pin(u32),
     Server(bool),
     Control(bool),
@@ -46,7 +46,6 @@ fn parse(s: &str) -> Option<Action> {
     let n = val.parse::<u32>().ok()?;
     match key {
         "clear" if n == 1 => Some(Action::Clear),
-        "morse" if n == 1 => Some(Action::Morse),
         "pin" if n <= 90100000 => Some(Action::Pin(n)),
         "server" if n <= 1 => Some(Action::Server(n != 0)),
         "control" if n <= 1 => Some(Action::Control(n != 0)),
@@ -82,7 +81,6 @@ fn configure(r: &Radio, prefs: &Settings, lo: u32, reset: bool) -> Result<u32> {
     Ok(rate)
 }
 fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Action>) -> Result<()> {
-    let mut morse = native::MorseWindow::default();
     let mut server = spy::Server::default();
     server.publish(hub, "");
     loop {
@@ -101,6 +99,7 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
             None
         };
         let mut iq = vec![0.; rate as usize / 50];
+        let mut chart = cw::Waterfall::new(rate);
         let mut monitor = pll::Monitor::default();
         let mut blocks = 0u64;
         let mut reset = false;
@@ -110,25 +109,17 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
         let mut tick = 0u64;
         let mut next = Instant::now();
         loop {
-            let action = morse
-                .tune()
-                .map(Action::Tune)
-                .map_or_else(|| rx.try_recv(), Ok);
-            match action {
+            match rx.try_recv() {
                 Ok(Action::Pin(hz)) if hz == 0 || hz.abs_diff(prefs.hz) < rate / 2 => skim.pin = hz,
-                Ok(Action::Morse) if prefs.skim => morse.open(hub.clone()),
                 Ok(Action::Clear) => {
-                    morse.clear();
                     skim.pin = 0;
                     hub.activity("clear".into());
                 }
                 Ok(Action::Relock) => reset = true,
                 Ok(Action::Server(on)) => server.start(on, hub),
                 Ok(Action::Control(on)) => server.control(on, hub),
-                Ok(Action::Skim(on)) => {
-                    if !on {
-                        morse = Default::default();
-                    }
+                Ok(Action::Skim(on)) if prefs.skim != on => {
+                    drop(skim);
                     prefs.skim = on;
                     skim = Skim::new(prefs.hz, rate, on);
                     tick = 0;
@@ -170,16 +161,20 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
                 prefs.filter = 0;
                 break;
             }
-            morse.feed(prefs.hz, rate, skim.pin, server.remote(), &iq);
             // An overloaded decoder must not tear down the USB stream or SpyServer.
             if let Err(err) = skim.process(&iq) {
                 eprintln!("{err}");
                 hub.cluster_event(cluster::Event::Reset);
+                drop(skim);
                 skim = Skim::new(prefs.hz, rate, prefs.skim);
                 tick = 0;
                 next = Instant::now();
             }
             tick += 1;
+            chart.push(&iq);
+            if prefs.skim && tick.is_multiple_of(3) && hub.cw_active() {
+                hub.cw_column(chart.column(prefs.hz));
+            }
             if tick == 1 {
                 let mode = if r.is_some() { "live" } else { "demo" };
                 hub.state(format!(

@@ -130,8 +130,7 @@ impl Server {
                         continue;
                     }
                     if line.starts_with("CW|") {
-                        // The native window and background Vail worker can
-                        // report the same RF signal at slightly different pitches.
+                        // A repeated call may drift slightly between Vail tracks.
                         let cq = spot.comment.ends_with(" CQ");
                         let now = Instant::now();
                         while self
@@ -243,7 +242,7 @@ mod tests {
             "CW|TEXT|7|7005100|12|24|CQ CQ DE K1",
             "CW|TEXT|8|7012100|15|20|W9",
             "CW|TEXT|7|7005100|12|24|ABC K1ABC FN42",
-            "CW|SPOT|K1ABC|7005108|14|24|CQ",
+            "CW|TEXT|9|7005108|14|24|CQ K1ABC ",
             "CW|TEXT|8|7012100|15|20|XYZ",
             "CW|END|8",
             "CW|END|7",

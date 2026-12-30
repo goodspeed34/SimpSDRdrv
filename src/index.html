@@ -811,6 +811,123 @@
         grid-template-rows: 100px 1fr;
       }
     }
+    #cwPane {
+      background: #242627;
+      min-width: 0;
+      overflow: auto;
+    }
+    #cwPane .row {
+      padding: 4px 10px;
+      background: #292b2c;
+      flex-shrink: 0;
+    }
+    #cwPane button,
+    #cwPane select {
+      background: #343637;
+      border-color: #484b4c;
+      padding: 4px 10px;
+      min-height: 26px;
+      font-size: 12px;
+    }
+    #cwPane button:not(:disabled):hover,
+    #cwPane button[aria-pressed="true"] {
+      border-color: #58ccb9;
+      color: #77dfc9;
+      background: #172927;
+    }
+    #cwScope {
+      height: 78px;
+      flex: none;
+      cursor: crosshair;
+    }
+    #cwHead {
+      font-size: 12px;
+    }
+    #cwCursor {
+      font: 12px monospace;
+      color: #73e2d3;
+    }
+    #cwChart {
+      position: relative;
+      display: grid;
+      overflow: hidden;
+      grid-template-columns: minmax(0, 1fr) 88px clamp(120px, 24%, 315px);
+      flex: 1;
+      min-height: 120px;
+    }
+    #cwChart canvas {
+      height: 100%;
+      width: 100%;
+      min-width: 0;
+      cursor: crosshair;
+      touch-action: none;
+    }
+    #cwChart::after {
+      content: "";
+      position: absolute;
+      top: var(--pitch, -10px);
+      left: 0;
+      right: clamp(120px, 24%, 315px);
+      height: 1px;
+      background: #ffab4c99;
+      pointer-events: none;
+    }
+    #cwFall {
+      background: #03212b;
+    }
+    #cwAxis,
+    #cwMap {
+      background: #363839;
+    }
+    #cwMap {
+      position: relative;
+      overflow: hidden;
+    }
+    #cwMap button {
+      display: block;
+      position: absolute;
+      left: 0;
+      right: 4px;
+      text-align: left;
+      font: 13px monospace;
+      color: #acc7ce;
+      border: 0;
+      background: none;
+      min-height: 18px;
+      padding: 1px 4px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #cwMap button.pinned {
+      color: #ffc56d;
+    }
+    #cwList {
+      width: min(850px, 95vw);
+      max-height: 85vh;
+      overflow: auto;
+    }
+    #cwList .scroll {
+      max-height: 58vh;
+      overflow: auto;
+    }
+    #cwMetrics {
+      white-space: pre-wrap;
+      font: 14px/1.9 monospace;
+    }
+    #cwPane #transcript {
+      flex: 0 0 clamp(68px, 17vh, 240px);
+      padding: 10px;
+      line-height: 1.45;
+      font-size: 17px;
+      color: #ecf4f2;
+      background: #1f2122;
+      user-select: text;
+    }
+    #cwPane dialog {
+      max-height: 90vh;
+      overflow: auto;
+    }
   </style>
   <header>
     <svg
@@ -1074,38 +1191,134 @@
 
   <div id="panels" hidden>
     <section id="cwPane">
-      <div class="row">
-        <h2 id="cwTitle">CW stations</h2>
-        <span id="cwInfo" class="muted"
-          >Select a line or station to follow its transcript</span
-        ><small class="right" id="count">Vail</small
-        ><button id="unlock" hidden>Unlock &nbsp; Esc</button>
+      <div class="row" id="cwTools">
+        <button id="cwScopeToggle" aria-pressed="true" title="Band scope (F3)">
+          Scope
+        </button>
+        <button id="cwCalls" title="Callsigns (F4)">Callsigns</button>
+        <button id="cwStats" title="Statistics (F5)">Stats</button>
+        <button id="cwSettings">Waterfall</button>
+        <button id="cwTune" title="Tune receiver (Ctrl+F)">Tune…</button>
+        <button id="cwReset">Reset</button>
+        <small class="right" id="count">Vail</small>
       </div>
-      <div class="scroll" id="stationList">
-        <table>
-          <thead>
-            <tr>
-              <th>Frequency · kHz</th>
-              <th>Station</th>
-              <th>dB</th>
-              <th>WPM</th>
-              <th>Latest text</th>
-            </tr>
-          </thead>
-          <tbody id="cw"></tbody>
-          <tfoot>
-            <tr>
-              <th class="empty" colspan="5">Waiting for Morse signals</th>
-            </tr>
-          </tfoot>
-        </table>
+      <canvas
+        id="cwScope"
+        aria-label="Band scope. Click to center the waterfall"
+      ></canvas>
+      <div class="row" id="cwHead">
+        <span>Waterfall</span
+        ><select id="cwSpan" aria-label="Waterfall bandwidth">
+          <option value="1000">1 kHz</option>
+          <option value="2000" selected>2 kHz</option>
+          <option value="5000">5 kHz</option>
+          <option value="12000">12 kHz</option>
+          <option value="0">Full band</option>
+        </select>
+        <span id="cwCursor"></span>
+        <span class="right">Bandmap</span>
+        <select id="cwLabels" aria-label="Bandmap labels">
+          <option value="call">Callsign</option>
+          <option value="raw">Text</option>
+          <option value="cq">CQ only</option>
+        </select>
+      </div>
+      <div id="cwChart">
+        <canvas
+          id="cwFall"
+          title="Click a signal to lock. Shift-click for exact frequency. Drag or scroll to pan."
+        ></canvas>
+        <canvas id="cwAxis" aria-label="Frequency in kHz"></canvas>
+        <div id="cwMap" aria-label="CW stations"></div>
+      </div>
+      <div class="row">
+        <b id="cwTitle">No signal selected</b>
+        <span id="cwInfo" class="muted">Select a trace or bandmap label</span>
+        <button id="unlock" class="right" hidden>Unpin frequency · Esc</button>
+        <button id="cwQsy" disabled>QSY</button>
       </div>
       <pre
-        hidden
         id="transcript"
         tabindex="0"
         aria-label="Selected CW transcript"
       ></pre>
+      <dialog id="cwList">
+        <h2>Callsigns</h2>
+        <div class="scroll" id="stationList">
+          <table>
+            <thead>
+              <tr>
+                <th>Frequency · kHz</th>
+                <th>Station</th>
+                <th>dB</th>
+                <th>WPM</th>
+                <th>Latest text</th>
+              </tr>
+            </thead>
+            <tbody id="cw"></tbody>
+            <tfoot>
+              <tr>
+                <th class="empty" colspan="5">Waiting for Morse signals</th>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        <form method="dialog"><button>Close</button></form>
+      </dialog>
+      <dialog id="cwSummary">
+        <h2>Skimmer statistics</h2>
+        <div id="cwMetrics"></div>
+        <form method="dialog"><button>Close</button></form>
+      </dialog>
+      <dialog id="cwOptions">
+        <h2>Waterfall settings</h2>
+        <label
+          >Noise floor (dBFS)<input
+            type="range"
+            id="cwFloor"
+            min="-155"
+            max="-40"
+            value="-125"
+        /></label>
+        <label
+          >Contrast (dB)<input
+            type="range"
+            id="cwContrast"
+            min="15"
+            max="100"
+            value="65"
+        /></label>
+        <label
+          >Transcript text size<input
+            type="range"
+            id="cwSize"
+            min="12"
+            max="32"
+            value="17"
+        /></label>
+        <p class="muted">
+          Click to lock to a signal. Shift-click to pin an exact frequency. Drag
+          or scroll to pan. Click the scope to move across the band.
+        </p>
+        <form method="dialog"><button>Close</button></form>
+      </dialog>
+      <dialog id="cwFrequency">
+        <h2>Tune receiver</h2>
+        <form id="cwTuneForm">
+          <label
+            >Center (Hz)<input
+              id="cwHz"
+              type="number"
+              min="4762000"
+              max="90000000"
+              required
+          /></label>
+          <div class="row">
+            <button type="button" id="cwCancel">Cancel</button
+            ><button class="right primary">Tune</button>
+          </div>
+        </form>
+      </dialog>
     </section>
     <section id="detailPane" hidden>
       <div class="row">
@@ -1192,23 +1405,9 @@
       $("panels").before($("notice"));
       document.title = "SimpSDRdrv · Decoder";
     }
-    const nativeCW = /* NATIVE_CW */ false;
     let popup = null;
     function openDecoder(mode) {
-      if (mode === "CW" && nativeCW) {
-        send("morse/1");
-        return;
-      }
       if (decoderWindow) return;
-      const bridge = window.webkit?.messageHandlers?.decoder;
-      if (bridge) {
-        bridge.postMessage(mode);
-        return;
-      }
-      if (window.pywebview?.api?.open_decoder) {
-        window.pywebview.api.open_decoder(mode);
-        return;
-      }
       const hash = "#decoder-" + mode;
       if (popup && !popup.closed) popup.location.hash = hash;
       else
@@ -1380,6 +1579,8 @@
       const ready = !$("controls").disabled;
       remote = peer && $("owner").value === "1";
       $("tuning").disabled = remote;
+      $("cwTune").disabled = remote || !ready;
+      $("cwQsy").disabled = remote || !ready || !locked;
       $("mhz").disabled = $("applyTune").disabled = remote || !ready;
       $("ppm").disabled = remote || !ready;
       for (const id of [
@@ -1573,8 +1774,10 @@
     function layout() {
       $("waterMenu").textContent =
         ($("water").hidden ? "" : "✓ ") + "Waterfall";
-      if (decoderWindow) renderDetail();
-      else {
+      if (decoderWindow) {
+        renderDetail();
+        cwChart.sync();
+      } else {
         draw(spectrum);
         markers();
       }
@@ -1589,7 +1792,6 @@
       $("scale").value = "-60";
       layout();
     };
-    controls();
     $("bands").onclick = (e) => {
       if (e.target.dataset.hz) send("tune/" + e.target.dataset.hz);
     };
@@ -1712,6 +1914,7 @@
     };
     $("detailPane").onpointerleave = () => ($("detailCursor").textContent = "");
     /* RESULTS_JS */
+    /* CW_JS */
     function view(mode) {
       const changed = mode !== selected;
       selected = mode;
@@ -1745,7 +1948,6 @@
       layout();
     }
     function choose(mode) {
-      if (mode === "CW" && nativeCW) return openDecoder(mode);
       pendingMode = mode;
       if (!decoderWindow) openDecoder(mode);
       if (!active.includes(mode)) {
@@ -1815,7 +2017,8 @@
           (!live(t) ? " paused" : "");
         line.style.left = x + "px";
         line.onclick = () => lock(t);
-        line.title = name + " · " + t.freq + " Hz · " + t.wpm + " WPM";
+        line.title =
+          name + " · " + t.freq + " Hz" + (t.wpm ? " · " + t.wpm + " WPM" : "");
         if (lane >= 0) {
           lanes[lane].push([left, left + size]);
           const b = line.firstChild || document.createElement("button");
@@ -1829,29 +2032,31 @@
       for (const node of stale) node.remove();
     }
     function follow() {
-      $("stationList").hidden = !!locked;
-      $("transcript").hidden = $("unlock").hidden = !locked;
+      $("unlock").hidden = !locked;
+      cwChart.update();
       $("count").textContent =
         tracks.size + (tracks.size === 1 ? " track" : " tracks") + " · Vail";
       $("cwTitle").textContent = locked
         ? (locked.confirmed ? "Locked · " : "Following · ") +
           (locked.freq / 1000).toFixed(3) +
           " kHz"
-        : "CW stations";
+        : "No signal selected";
       $("cwInfo").textContent = locked
         ? [
             locked.call,
-            locked.snr + " dB",
-            locked.wpm + " WPM",
+            locked.snr != null ? locked.snr + " dB" : "",
+            locked.wpm ? locked.wpm + " WPM" : "",
             !live(locked)
-              ? "Signal paused"
+              ? locked.text
+                ? "Signal paused"
+                : "Waiting for signal"
               : document.activeElement === $("transcript")
                 ? "Reading snapshot"
                 : "Following",
           ]
             .filter(Boolean)
             .join("  ·  ")
-        : "Select a line or station to follow its transcript";
+        : "Click a trace or bandmap label to follow its transcript";
       const box = $("transcript");
       if (
         locked &&
@@ -1869,9 +2074,10 @@
         send("pin/" + (t?.freq || 0));
       }
       locked = t;
+      if (t) cwChart.reveal(t.freq);
       $("transcript").blur();
       $("transcript").textContent = "";
-      view("CW");
+      if (local && selected !== "CW") view("CW");
       follow();
       markers();
     }
@@ -1881,30 +2087,40 @@
     function clearCW() {
       locked = null;
       tracks.clear();
+      cwChart.reset();
       $("cw").replaceChildren();
       $("markers").replaceChildren();
       $("transcript").textContent = "";
       follow();
     }
+    function pendingTrack(freq) {
+      return { freq, text: "", call: "", last: 0 };
+    }
+    function makeTrackRow(t) {
+      const r = row("cw", ["", "", "", "", ""]);
+      r.onclick = () => {
+        $("cwList").close();
+        lock(t);
+      };
+      r.cells[0].append(document.createElement("button"));
+      return r;
+    }
     function decode(a, stamp = Date.now()) {
       const [mode, type, id] = a;
       if (type === "PIN") {
-        if (+id === 0) {
-          if (locked) {
-            const before = selected;
-            lock(null, false);
-            if (decoderWindow && before !== "CW") view(before);
-          }
+        const freq = +id;
+        if (!freq) {
+          if (locked) lock(null, false);
           return;
         }
-        const t = [...tracks.values()].reverse().find((t) => t.freq === +id);
-        if (t) {
-          t.confirmed = true;
-          if (locked !== t) {
-            const before = selected;
-            lock(t, false);
-            if (decoderWindow && before !== "CW") view(before);
-          }
+        const t =
+          locked?.freq === freq
+            ? locked
+            : [...tracks.values()].reverse().find((t) => t.freq === freq) ||
+              pendingTrack(freq);
+        t.confirmed = true;
+        if (locked !== t) lock(t, false);
+        else {
           follow();
           markers();
         }
@@ -1924,6 +2140,11 @@
         const freq = +a[3];
         if (Math.abs(freq - hz) < 40) return;
         let t = tracks.get(id);
+        if (t && locked && !locked.row && Math.abs(locked.freq - freq) <= 12) {
+          t.freq = locked.freq;
+          t.confirmed = locked.confirmed;
+          lock(t, false);
+        }
         // Reacquired channels may have a new Vail ID. Keep the selected frequency.
         if (
           !t &&
@@ -1932,18 +2153,16 @@
           !live(locked)
         ) {
           t = locked;
+          if (!t.row) t.row = makeTrackRow(t);
           tracks.delete(t.id);
           t.id = id;
           tracks.set(id, t);
-          t.text += "\n";
+          if (t.text) t.text += "\n";
         }
         if (!t) {
-          const r = row("cw", ["", "", "", "", ""]);
-          t = { id, row: r, text: "", freq, call: "" };
+          t = { id, text: "", freq, call: "" };
+          t.row = makeTrackRow(t);
           tracks.set(id, t);
-          r.onclick = () => lock(t);
-          const button = document.createElement("button");
-          r.cells[0].append(button);
         }
         if (t !== locked) t.freq = freq;
         t.ended = false;
@@ -1959,6 +2178,7 @@
         r.cells[2].textContent = t.snr;
         r.cells[3].textContent = t.wpm;
         r.cells[4].textContent = t.text.slice(-100);
+        cwChart.observe(t);
         if (!replaying) {
           follow();
           markers();
@@ -2060,12 +2280,9 @@
         : active.filter((m) => modes.includes(m)).length + " modes running";
       const target = active.includes(pendingMode) ? pendingMode : selected;
       if (active.includes(target)) pendingMode = null;
-      const fallback =
-        decoderWindow && nativeCW
-          ? modes.slice(1).find((m) => active.includes(m))
-          : null;
-      view(active.includes(target) || !decoding ? target : fallback || "CW");
+      view(active.includes(target) || !decoding ? target : "CW");
     }
+    controls();
     const events = new EventSource("/events");
     events.onmessage = (e) => {
       const a = e.data.split("|");
@@ -2096,6 +2313,7 @@
         if (decoderWindow) detail(a[1], a[2].split(",").map(Number));
       } else if (a[0] === "fft") {
         if (!decoderWindow) fft(a[1].split(",").map(Number));
+        else cwChart.scope(a[1].split(",").map(Number));
       } else if (["wait", "boot", "live", "demo"].includes(a[0])) state(a);
       else decode(a);
     };

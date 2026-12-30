@@ -12,12 +12,12 @@ app=$stage/AppDir
 mkdir -p "$app/usr/"{lib,bin,licenses} target/dist
 cp "$exe" "$app/usr/bin/"
 # Keep the host's graphics stack and C runtime together. Include the
-# non-desktop SDR and wx dependencies plus the corresponding notices.
+# SDR dependencies plus the corresponding notices.
 while read -r name path; do
     cp -L "$path" "$app/usr/lib/$name"
     pkg=$(dpkg-query -S "$(realpath "$path")" | head -1 | cut -d: -f1)
     cp -L "/usr/share/doc/$pkg/copyright" "$app/usr/licenses/$name.txt"
-done < <(ldd "$exe" | awk '/lib(wx_|hidapi-|fftw3f|portaudio|jack|db-5|pcre2-32)/ && $2=="=>" {print $1,$3}')
+done < <(ldd "$exe" | awk '/lib(hidapi-|fftw3f|portaudio|jack)/ && $2=="=>" {print $1,$3}')
 cp engines/COPYING engines/vendor/cty.LICENSE engines/vendor/README.md "$app/usr/licenses/"
 find engines/vendor -name LICENSE -o -name COPYING | xargs cp --parents -t "$app/usr/licenses/"
 cat > "$app/AppRun" <<'RUN'

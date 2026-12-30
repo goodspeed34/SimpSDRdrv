@@ -10,7 +10,7 @@ fn main() {
 use std::{env, process::Command};
 fn engines() {
     println!("cargo:rerun-if-changed=engines");
-    for key in ["CC", "CXX", "AR", "WX_CONFIG", "PKG_CONFIG_PATH"] {
+    for key in ["CC", "AR", "PKG_CONFIG_PATH"] {
         println!("cargo:rerun-if-env-changed={key}");
     }
     let out = env::var("OUT_DIR").unwrap();
@@ -18,7 +18,7 @@ fn engines() {
     make.current_dir("engines").arg(format!("OUT={out}"));
     assert!(make.arg("-j4").status().unwrap().success());
     println!("cargo:rustc-link-search=native={out}");
-    println!("cargo:rustc-link-lib=static=engines");
+    println!("cargo:rustc-link-lib=static=decoders");
     let libs = make.args(["-s", "libs"]).output().unwrap();
     assert!(libs.status.success());
     for flag in String::from_utf8(libs.stdout).unwrap().split_whitespace() {
@@ -29,10 +29,5 @@ fn engines() {
         } else {
             println!("cargo:rustc-link-arg={flag}");
         }
-    }
-    if env::var("CARGO_CFG_TARGET_OS").unwrap() == "macos" {
-        println!("cargo:rustc-link-lib=c++");
-    } else {
-        println!("cargo:rustc-link-lib=stdc++");
     }
 }
