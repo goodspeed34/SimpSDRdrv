@@ -1,6 +1,16 @@
-# SimpSDR V7 Skimmer
+# SimpSDRdrv for SimpSDR V7
 
 Connect one V7 and launch **SimpSDRdrv** (SimpSDRdrv.exe on Windows). The app opens a local WebView, tunes 40 m, bypasses the attenuator and starts receiving. It retries automatically after disconnection. Close other SDR programs first. Keep the PC clock synchronized for digital decoding.
+
+## Stream to SDR++ or SDR Console
+
+Click **Start SpyServer** in the toolbar. On the same computer, choose **SpyServer** in SDR++ or **Airspy (SPY Server)** in SDR Console. Connect to `127.0.0.1` on port `5555` and start reception. Choose Float32 if offered. The status bar shows listening, connected or streaming. Click the status for connection details. The server starts off and accepts one local client at a time.
+
+- **Driver locked** keeps the V7 center frequency under SimpSDRdrv control. Match the client display to the driver's center if the client does not follow updates.
+- **SpyServer client** hands center tuning to the connected client. Local tuning returns on disconnect or as soon as you select Driver locked.
+- **Stop SpyServer** closes the client connection and listener while reception continues. **Stop decoding** releases the skimmers while keeping the spectrum, waterfall and server available.
+
+The server implements SpyServer 2.0 I/Q streaming at the V7 capture rate in UInt8, Int16, Int24 or Float32. It has no server-side decimation or FFT stream. SDR++ 1.3.2 was tested on Linux with live V7 I/Q. SDR Console has not been tested.
 
 ## Using the receiver
 
@@ -17,7 +27,9 @@ Select a band to retune. Green modes are running. A **Tune** button moves the re
 
 One V7 captures 96 kHz at a time. The 15 m alternate center of 21.114 MHz covers all three digital modes. On 10 m, 28.154 MHz covers FT4 and WSPR together. Coverage is recalculated if a V7 reports 48 kHz. CW reception is limited to the current window. The display suppresses CW fragments below 0 dB SNR and within 40 Hz of DC to limit false text.
 
-**Advanced** allows manual tuning in 100 Hz steps, 0 or 20 dB attenuation, a filter override and LO error correction. Enter positive ppm if the oscillator runs high. The default is zero. Use a measured value for your board. New tuning restores automatic filtering. Settings last until the app closes. Exiting leaves the radio at its last settings.
+**Receiver → Receiver settings** opens a dialog for manual tuning in 1 Hz steps, 0 or 20 dB attenuation, a filter override and LO error correction. Enter positive ppm if the oscillator runs high. The default is zero. Use a measured value for your board. New tuning restores automatic filtering. Settings last until the app closes. Exiting leaves the radio at its last settings.
+
+Press F to tune or Ctrl+, for receiver settings. Drag the divider to resize the decoder panels. The View menu controls the waterfall, decoder panels and layout reset.
 
 ## Firmware recovery
 

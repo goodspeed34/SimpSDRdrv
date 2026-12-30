@@ -32,7 +32,9 @@ struct Worker {
     child: Child,
     input: SyncSender<Vec<u8>>,
     mode: usize,
-    tail: [f32; 120],
+    tail: [C; 120],
+    phase: i32,
+    residual: i32,
     bin: i32,
 }
 impl Drop for Worker {
@@ -104,8 +106,10 @@ impl Worker {
             child,
             input,
             mode,
-            tail: [0.; 120],
-            bin: (dial as i32 - center as i32) / 50,
+            tail: [C::default(); 120],
+            phase: 0,
+            residual: (dial as i32 - center as i32) % 100,
+            bin: (dial as i32 - center as i32) / 100 * 2,
         })
     }
 }
@@ -122,11 +126,14 @@ pub struct Skim {
     pub modes: String,
 }
 impl Skim {
-    pub fn new(hz: u32, rate: u32) -> Self {
+    pub fn new(hz: u32, rate: u32, enabled: bool) -> Self {
         let (tx, rx) = mpsc::sync_channel(512);
         let mut workers = vec![];
         let mut modes = String::new();
         for (i, m) in MODES.iter().enumerate() {
+            if !enabled {
+                break;
+            }
             if i != 0 && !covered(hz, rate, BANDS[band(hz)][i]) {
                 continue;
             }
@@ -173,7 +180,7 @@ impl Skim {
             let bytes = if w.mode == 0 {
                 iq.iter().flat_map(|x| x.to_le_bytes()).collect()
             } else {
-                usb(&self.frame, w.bin, &*self.inverse, &mut w.tail)
+                usb(&self.frame, w, &*self.inverse)
             };
             #[cfg(test)]
             w.input.send(bytes).map_err(|_| "Decoder stopped")?;
@@ -201,17 +208,20 @@ impl Skim {
     }
 }
 
-// The 20 ms Hann frames overlap by half. Dials and centers lie on a
-// 100 Hz grid, so the mixer phase repeats at every 10 ms hop.
-fn usb(frame: &[C], bin: i32, inverse: &dyn Fft<f32>, tail: &mut [f32; 120]) -> Vec<u8> {
+// Coarse mixing on a 100 Hz grid keeps phase continuous between 10 ms
+// hops. Remove the remaining offset at 12 kHz for single-Hz client tuning.
+fn usb(frame: &[C], worker: &mut Worker, inverse: &dyn Fft<f32>) -> Vec<u8> {
     let mut bins = [C::default(); 240];
-    let start = (frame.len() as i32 / 2 + bin) as usize;
+    let start = (frame.len() as i32 / 2 + worker.bin) as usize;
     bins[2..=75].copy_from_slice(&frame[start + 2..=start + 75]);
     inverse.process(&mut bins);
     let mut bytes = Vec::with_capacity(240);
     for i in 0..120 {
-        let sample = (tail[i] + bins[i].re) / frame.len() as f32;
-        tail[i] = bins[i + 120].re;
+        let z = worker.tail[i] + bins[i];
+        worker.tail[i] = bins[i + 120];
+        let phase = worker.phase as f32 * std::f32::consts::TAU / 12000.;
+        let sample = (z.re * phase.cos() + z.im * phase.sin()) / frame.len() as f32;
+        worker.phase = (worker.phase + worker.residual) % 12000;
         bytes.extend_from_slice(&((sample * 32768. * 64.) as i16).to_le_bytes());
     }
     bytes
@@ -238,7 +248,7 @@ mod tests {
 #[test]
 fn wideband_decode() {
     // Feed the actual workers a complete two-minute 40 m passband, accelerated.
-    let mut skim = Skim::new(7042000, 96000);
+    let mut skim = Skim::new(7042037, 96000, true);
     assert_eq!(skim.workers.len(), 4);
     let tones = include_str!("../engines/tests/tones.txt")
         .split_whitespace()
@@ -267,7 +277,8 @@ fn wideband_decode() {
                 let (q, r) = angles[i].sin_cos();
                 sample[0] += r as f32 * 0.003;
                 sample[1] += q as f32 * 0.003;
-                angles[i] += std::f64::consts::TAU * (offset / 96000. + tone / symbol as f64);
+                angles[i] +=
+                    std::f64::consts::TAU * ((offset - 37.) / 96000. + tone / symbol as f64);
             }
         }
         skim.process(&iq).unwrap();

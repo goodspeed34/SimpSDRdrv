@@ -4,182 +4,10 @@
     name="viewport"
     content="width=device-width, initial-scale=1"
   />
-  <title>SimpSDR V7 · Skimmer</title>
+  <title>SimpSDRdrv · V7</title>
   <style>
     * {
       box-sizing: border-box;
-    }
-    body {
-      background: #0a1018;
-      color: #e2ecf5;
-      margin: auto;
-      max-width: 1500px;
-      padding: 0 3vw 32px;
-      font:
-        14px system-ui,
-        sans-serif;
-      --edge: #263443;
-      --a: #64e4c2;
-      --muted: #9bafc3;
-      color-scheme: dark;
-    }
-    header,
-    .row,
-    nav,
-    .bar {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-    header {
-      height: 70px;
-      border-bottom: 1px solid var(--edge);
-    }
-    b {
-      font-size: 19px;
-      letter-spacing: -0.6px;
-    }
-    em {
-      font-style: normal;
-      color: var(--a);
-    }
-    svg {
-      width: 34px;
-      color: var(--a);
-    }
-    .right {
-      margin-left: auto;
-    }
-    time,
-    td,
-    #freq,
-    #cursor {
-      font:
-        14px ui-monospace,
-        monospace;
-      font-variant-numeric: tabular-nums;
-    }
-    small,
-    th,
-    summary,
-    .muted,
-    time {
-      color: var(--muted);
-    }
-    small,
-    th {
-      font-size: 11px;
-      font-weight: 600;
-      letter-spacing: 1px;
-      text-transform: uppercase;
-    }
-    #state {
-      padding: 6px 10px;
-      background: #263140;
-      border-radius: 20px;
-      font-size: 12px;
-    }
-    #state.live {
-      background: #123b35;
-      color: var(--a);
-    }
-    button,
-    input,
-    select {
-      background: #151f2c;
-      color: inherit;
-      border: 1px solid #364659;
-      border-radius: 7px;
-      font: inherit;
-      padding: 9px 14px;
-    }
-    button,
-    summary,
-    select {
-      cursor: pointer;
-    }
-    button:enabled:hover,
-    summary:hover {
-      color: var(--a);
-      border-color: var(--a);
-    }
-    button.active,
-    button.primary,
-    button.primary:enabled:hover {
-      background: var(--a);
-      color: #062823;
-      border-color: var(--a);
-      font-weight: 650;
-    }
-    button.on:disabled {
-      opacity: 1;
-    }
-    button:disabled,
-    fieldset:disabled {
-      opacity: 0.5;
-      cursor: default;
-    }
-    fieldset {
-      border: 0;
-      margin: 0;
-      padding: 0;
-      min-width: 0;
-    }
-    #freq {
-      font-size: clamp(25px, 3vw, 39px);
-      font-weight: 550;
-      letter-spacing: -1px;
-    }
-    .bar {
-      padding: 19px 0;
-      gap: 22px;
-    }
-    details[open] {
-      padding-bottom: 18px;
-    }
-    summary {
-      font-size: 13px;
-    }
-    details .row {
-      margin-top: 12px;
-    }
-    input {
-      width: 128px;
-    }
-    label {
-      color: var(--muted);
-    }
-    section,
-    dialog {
-      border: 1px solid var(--edge);
-      border-radius: 12px;
-      background: #101925;
-      overflow: hidden;
-      color: inherit;
-    }
-    h2 {
-      font-size: 15px;
-      margin: 0;
-      font-weight: 600;
-    }
-    section > .row {
-      padding: 14px 16px;
-      border-bottom: 1px solid var(--edge);
-    }
-    canvas {
-      display: block;
-      width: 100%;
-      background: #080e17;
-    }
-    #scope {
-      height: 182px;
-    }
-    #water {
-      height: 104px;
-    }
-    #plot {
-      position: relative;
     }
     #notice {
       position: absolute;
@@ -194,12 +22,7 @@
     #notice:empty {
       display: none;
     }
-    #panels {
-      display: grid;
-      grid-template-columns: 1fr 1.25fr;
-      gap: 16px;
-      margin-top: 16px;
-    }
+    #panels section > .row { height: 42px; }
     #panels section {
       min-width: 0;
     }
@@ -245,47 +68,373 @@
     tbody:not(:empty) + tfoot {
       display: none;
     }
-    #focus button {
-      padding: 5px 10px;
+    body {
+      margin: 0;
+      background: #0d131b;
+      color: #dfebf4;
+      font:
+        13px system-ui,
+        sans-serif;
+      --edge: #354252;
+      --a: #64e4c2;
+      --muted: #acbbc9;
+      color-scheme: dark;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      min-height: 590px;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    header,
+    .row,
+    nav,
+    .bar,
+    footer {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    header {
+      background: #1a222d;
+      border-bottom: 1px solid #080e15;
+      padding: 0 10px;
+      gap: 7px;
+    }
+    header b {
+      margin-right: 12px;
+      letter-spacing: -0.3px;
+    }
+    svg {
+      width: 21px;
+      vertical-align: middle;
+      color: var(--a);
+    }
+    .right {
+      margin-left: auto;
+    }
+    time,
+    td,
+    #freq,
+    #cursor,
+    code {
+      font:
+        13px ui-monospace,
+        monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    small,
+    th,
+    .muted,
+    time,
+    label,
+    kbd {
+      color: var(--muted);
+    }
+    small,
+    th {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+    }
+    button,
+    input,
+    select {
+      background: #263240;
+      color: inherit;
+      border: 1px solid #465668;
+      border-radius: 3px;
+      font: inherit;
+      padding: 6px 10px;
+      min-height: 30px;
+    }
+    button,
+    select {
+      cursor: pointer;
+    }
+    button:enabled:hover,
+    select:hover {
+      border-color: var(--a);
+      color: var(--a);
+    }
+    button.active,
+    button.primary,
+    button.primary:enabled:hover {
+      background: var(--a);
+      color: #052823;
+      border-color: var(--a);
+      font-weight: 600;
+    }
+    button:disabled,
+    fieldset:disabled {
+      opacity: 0.47;
+      cursor: default;
+    }
+    button.on:disabled {
+      opacity: 1;
+    }
+    fieldset {
+      border: 0;
+      margin: 0;
+      padding: 0;
+      min-width: 0;
+    }
+    #menus {
+      gap: 0;
+    }
+    #menus > div {
+      position: relative;
+    }
+    #menus button {
+      background: none;
+      border: 0;
+      border-radius: 0;
+      min-height: 32px;
+    }
+    #menus button:hover,
+    #menus button[aria-expanded="true"] {
+      background: #374759;
+      color: white;
+    }
+    .menu {
+      display: none;
+      position: absolute;
+      left: 0;
+      z-index: 5;
+      min-width: 232px;
+      background: #202b38;
+      padding: 4px;
+      border: 1px solid #465668;
+      box-shadow: 0 8px 24px #0009;
+    }
+    [aria-expanded="true"] + .menu {
+      display: block;
+    }
+    .menu button {
+      width: 100%;
+      text-align: left;
+    }
+    .menu kbd {
+      float: right;
+    }
+    hr {
+      border: 0;
+      border-bottom: 1px solid #425062;
+      margin: 3px;
+    }
+    .bar {
+      background: #1d2835;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--edge);
+    }
+    #tuneBtn {
+      background: #0b141f;
+      color: var(--a);
+      padding: 4px 12px;
+    }
+    #freq {
+      font-size: clamp(21px, 2.2vw, 34px);
+      font-weight: bold;
+    }
+    #bands {
+      gap: 2px;
+    }
+    #gear {
+      padding: 4px 7px;
+    }
+    #gear svg {
+      color: inherit;
+      width: 18px;
+    }
+    #owner {
+      color: white;
+      margin-left: 4px;
+    }
+    #server {
+      min-width: 146px;
+    }
+    #server.running {
+      background: #402830;
+      border-color: #ba636b;
+      color: #ffbdbe;
+    }
+    section,
+    dialog {
+      background: #131c27;
+      overflow: hidden;
+      color: inherit;
+    }
+    dialog {
+      padding: 22px;
+      width: min(460px, 95vw);
+      border: 1px solid #53687c;
+      border-radius: 6px;
+      box-shadow: 0 16px 56px #0009;
+    }
+    dialog h2 {
+      font-size: 18px;
+      margin-bottom: 16px;
+    }
+    dialog label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin: 12px 0;
+    }
+    dialog input,
+    dialog select {
+      color: white;
+      width: 145px;
+    }
+    dialog form[method="dialog"] {
+      text-align: right;
+    }
+    dialog #manual label {
+      flex: 1;
+      flex-wrap: wrap;
+    }
+    dialog::backdrop {
+      background: #030911aa;
+    }
+    dialog p {
+      line-height: 1.6;
+    }
+    h2 {
+      font-size: 13px;
+      margin: 0;
+      font-weight: 600;
+    }
+    section > .row {
+      padding: 5px 12px;
+      min-height: 33px;
+      border-bottom: 1px solid var(--edge);
+      background: #1b2531;
+    }
+    #display {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 225px;
+    }
+    #plot {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+      position: relative;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      min-height: 0;
+      background: #080e17;
+    }
+    #scope {
+      flex: 3;
+      height: 0;
+    }
+    #water {
+      flex: 2;
+      height: 0;
+    }
+    #panels {
+      display: grid;
+      grid-template-columns: 1fr 1.25fr;
+      gap: 1px;
+      background: var(--edge);
+      height: var(--panels, 32vh);
+      min-height: 130px;
+    }
+    #panels section {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    #panels .scroll {
+      height: auto;
+      flex: 1;
+    }
+    #split {
+      cursor: row-resize;
+      background: #39485a;
+      height: 5px;
+      flex: none;
+    }
+    #split:hover {
+      background: var(--a);
+    }
+    #state.live,
+    #endpoint.running {
+      color: var(--a);
+    }
+    #endpoint {
+      min-height: 0;
+      background: none;
+      padding: 0;
+      border: none;
+      color: var(--muted);
+    }
+    footer {
+      border-top: 1px solid var(--edge);
+      background: #1e2936;
+      padding: 6px 12px;
       font-size: 12px;
+    }
+    footer span + span {
+      border-left: 1px solid #475768;
+      padding-left: 10px;
+    }
+    #error:not(:empty) {
+      background: #452b1b;
+      padding: 6px 12px;
+    }
+    #focus button,
+    #skimToggle {
+      min-height: 24px;
+      padding: 3px 8px;
     }
     #focus .on {
       color: var(--a);
       background: #113530;
       border-color: #266558;
     }
-    .warn {
-      color: #ffca7c;
-    }
-    dialog {
-      padding: 24px;
-      width: min(450px, 94%);
-    }
-    dialog::backdrop {
-      background: #040914bb;
-    }
-    p {
-      line-height: 1.6;
-    }
-    #error {
-      color: #ffca7c;
-    }
-    @media (max-width: 930px) {
+    @media (max-width: 940px) {
       #panels {
-        grid-template-columns: 1fr;
+        grid-template-columns: 1fr 1fr;
       }
       .bar {
-        gap: 12px;
-      }
-      nav {
         gap: 5px;
       }
-      button {
-        padding: 8px 11px;
+      button,
+      select {
+        padding: 5px 7px;
+      }
+    }
+    @media (max-width: 650px) {
+      body {
+        min-height: 780px;
+      }
+      #panels {
+        grid-template-columns: 1fr;
+        grid-template-rows: 1fr 1fr;
+      }
+      #menus > div {
+        position: static;
+      }
+      .menu {
+        left: 10px;
       }
       time {
-        font-size: 12px;
+        display: none;
       }
+    }
+    .warn,
+    #error {
+      color: #ffca7c;
     }
   </style>
   <header>
@@ -296,72 +445,164 @@
       stroke-width="3"
       stroke-linecap="round"
     >
-      <path d="M2 13v6m6-11v16m6-21v26m6-19v12m6-17v22m6-14v6" /></svg
-    ><b>SimpSDR <em>V7</em></b
-    ><span id="state">Scanning</span><time class="right" id="utc"></time>
-  </header>
-  <fieldset disabled id="controls">
-    <div class="bar">
+      <path d="M2 13v6m6-11v16m6-21v26m6-19v12m6-17v22m6-14v6" />
+    </svg>
+    <b>SimpSDRdrv</b>
+    <nav id="menus" aria-label="Main menu">
       <div>
-        <small>Center frequency</small>
-        <div><span id="freq">7.042 000</span> MHz</div>
+        <button>Receiver</button>
+        <div class="menu">
+          <button id="tuneMenu">Tune frequency… <kbd>F</kbd></button>
+          <button id="settings">Receiver settings… <kbd>Ctrl+,</kbd></button>
+          <hr />
+          <button id="padMenu">20 dB attenuator</button>
+        </div>
       </div>
-      <nav class="right" id="bands">
-        <button data-hz="7042000">40 m</button
-        ><button data-hz="14054000">20 m</button
-        ><button data-hz="21054000">15 m</button
-        ><button data-hz="28042000">10 m</button>
-      </nav>
-      <button id="settings" aria-expanded="false">Advanced ▾</button>
-    </div>
-    <div id="advanced" hidden>
-      <form class="row" id="manual">
-        <label
-          >Center MHz
-          <input
-            required
-            type="number"
-            id="mhz"
-            min="4.762"
-            max="90"
-            step=".0001" /></label
-        ><button>Tune</button>
-        <label
-          >Attenuator
-          <select id="pad">
-            <option value="0">Off</option>
-            <option value="20">20 dB</option>
-          </select></label
+      <div>
+        <button>View</button>
+        <div class="menu">
+          <button id="waterMenu">✓ Waterfall</button
+          ><button id="panelsMenu">✓ Decoder panels</button>
+          <hr />
+          <button id="resetView">Restore layout</button>
+        </div>
+      </div>
+      <div>
+        <button>SpyServer</button>
+        <div class="menu">
+          <button id="serverMenu">Start SpyServer</button>
+          <hr />
+          <button id="driverMenu">✓ Lock to SimpSDRdrv</button>
+          <button id="clientMenu">Client controls tuning</button>
+          <hr />
+          <button id="connectionMenu">Connection details…</button>
+        </div>
+      </div>
+      <div>
+        <button>Skimmer</button>
+        <div class="menu">
+          <button id="skimMenu">Stop decoding</button
+          ><button id="clearMenu">Clear activity</button>
+        </div>
+      </div>
+      <div>
+        <button>Help</button>
+        <div class="menu">
+          <button id="guide">Connect an SDR client…</button
+          ><button id="aboutMenu">About SimpSDRdrv…</button>
+        </div>
+      </div>
+    </nav>
+    <time class="right" id="utc"></time>
+  </header>
+  <fieldset id="controls" disabled>
+    <div class="bar" role="toolbar" aria-label="Receiver controls">
+      <fieldset id="tuning" class="row">
+        <button id="tuneBtn" title="Tune frequency (F)">
+          <span id="freq">7.042 000</span> MHz
+        </button>
+        <nav id="bands">
+          <button data-hz="7042000">40 m</button
+          ><button data-hz="14054000">20 m</button
+          ><button data-hz="21054000">15 m</button
+          ><button data-hz="28042000">10 m</button>
+        </nav>
+      </fieldset>
+      <button id="atten" title="Toggle 20 dB attenuation">ATT 20 dB</button>
+      <button
+        id="gear"
+        title="Receiver settings"
+        aria-label="Receiver settings"
+      >
+        <svg
+          viewBox="0 0 20 20"
+          stroke="currentColor"
+          fill="none"
+          stroke-width="1.6"
         >
-        <label
-          >Band filter
-          <select id="filter">
-            <option value="0">Automatic</option>
-            <option value="40">40 m</option>
-            <option value="20">20 m</option>
-            <option value="15">15 m</option>
-            <option value="10">10 m</option>
-          </select></label
-        >
-        <label
-          >LO error (ppm)
-          <input
-            type="number"
-            id="ppm"
-            min="-200"
-            max="200"
-            step="0.1"
-            value="0"
-        /></label>
-      </form>
-      <p class="muted">
-        Use 20 dB for strong signals. Tuning restores automatic filter selection
-        and restarts decoder timing.
-      </p>
+          <path d="M1 5h5m4 0h9M1 15h10m4 0h4" />
+          <circle cx="8" cy="5" r="2" />
+          <circle cx="13" cy="15" r="2" />
+        </svg>
+      </button>
+      <label class="right"
+        >Tuning
+        <select id="owner">
+          <option value="0">Driver locked</option>
+          <option value="1">SpyServer client</option>
+        </select></label
+      >
+      <button id="server" class="primary">▶ Start SpyServer</button>
     </div>
   </fieldset>
+  <dialog id="prefs">
+    <h2>Receiver settings</h2>
+    <form class="row" id="manual">
+      <label
+        >Center frequency (MHz)<input
+          required
+          type="number"
+          id="mhz"
+          min="4.762"
+          max="90"
+          step=".000001" /></label
+      ><button id="applyTune">Tune</button>
+    </form>
+    <label
+      >Attenuator
+      <select id="pad">
+        <option value="0">Off</option>
+        <option value="20">20 dB</option>
+      </select></label
+    >
+    <label
+      >Band filter
+      <select id="filter">
+        <option value="0">Automatic</option>
+        <option value="40">40 m</option>
+        <option value="20">20 m</option>
+        <option value="15">15 m</option>
+        <option value="10">10 m</option>
+      </select></label
+    >
+    <label
+      >LO error (ppm)
+      <input type="number" id="ppm" min="-200" max="200" step="0.1" value="0"
+    /></label>
+    <p class="muted">
+      Tuning restores the automatic filter. Use 20 dB attenuation for strong
+      signals. Changes apply immediately.
+    </p>
+    <form method="dialog"><button>Close</button></form>
+  </dialog>
+  <dialog id="connection">
+    <h2>SpyServer connection</h2>
+    <p>
+      Start SpyServer, then select SpyServer in SDR++ or Airspy (SPY Server) in SDR Console on this computer.
+    </p>
+    <p>
+      <strong>Host</strong> 127.0.0.1 &nbsp; <strong>Port</strong> 5555 &nbsp;
+      <strong>Format</strong> Float32
+    </p>
+    <p>
+      Connect one client and start reception. Match its center frequency to the
+      driver when locked. Select <strong>SpyServer client</strong> to give the
+      connected app exclusive tuning control. Local tuning returns when it
+      disconnects.
+    </p>
+    <form method="dialog"><button>Close</button></form>
+  </dialog>
+  <dialog id="about">
+    <h2>SimpSDRdrv 0.1.0</h2>
+    <p>SimpSDR V7 USB receiver and SpyServer 2.0 I/Q source.</p>
+    <p>
+      Vail CW, FT8, FT4 and WSPR decoding. Keep the computer clock synchronized
+      for digital modes.
+    </p>
+    <form method="dialog"><button>Close</button></form>
+  </dialog>
   <div id="error" role="alert"></div>
-  <section>
+  <section id="display">
     <div class="row">
       <h2>Spectrum</h2>
       <span class="muted" id="span">96 kHz</span
@@ -373,11 +614,12 @@
       <div id="notice" role="status">Looking for SimpSDR V7…</div>
     </div>
     <div class="row">
-      <small>Skimming</small>
+      <button id="skimToggle">Stop decoding</button>
       <nav id="focus"></nav>
       <span class="right muted" id="help">Automatic mode selection</span>
     </div>
   </section>
+  <div id="split" title="Drag to resize"></div>
   <div id="panels">
     <section>
       <div class="row">
@@ -440,10 +682,11 @@
       </div>
     </section>
   </div>
-  <p class="muted">
-    FT4 updates every 7.5 s, FT8 every 15 s and WSPR every 2 minutes. Keep your
-    computer clock synchronized.
-  </p>
+  <footer>
+    <span id="state">Scanning</span><span>SimpSDR V7</span
+    ><span id="ownerLabel">Driver tuning</span><span id="bpf"></span
+    ><button class="right" id="endpoint">SpyServer · Stopped</button>
+  </footer>
   <dialog id="boot">
     <h2>Install SimpSDR V7 firmware?</h2>
     <p>
@@ -488,7 +731,10 @@
       g.scale(d, d);
       g.font = "11px monospace";
       const top = bins.length
-        ? Math.max(-90, Math.min(0, Math.ceil(Math.max(...bins) / 10) * 10 + 10))
+        ? Math.max(
+            -90,
+            Math.min(0, Math.ceil(Math.max(...bins) / 10) * 10 + 10),
+          )
         : -70;
       const y = (db) => 12 + ((top - db) * (H - 38)) / (top + 150);
       for (let db = top; db >= -145; db -= top <= -70 ? 15 : 30) {
@@ -587,16 +833,185 @@
           "Command failed. Check the receiver connection.";
       }
     }
-    $("settings").onclick = () => {
-      $("advanced").hidden = !$("advanced").hidden;
-      $("settings").setAttribute("aria-expanded", !$("advanced").hidden);
+    let running = false,
+      peer = false,
+      remote = false,
+      decoding = true;
+    function controls() {
+      const ready = !$("controls").disabled;
+      remote = peer && $("owner").value === "1";
+      $("tuning").disabled = remote;
+      $("mhz").disabled = $("applyTune").disabled = remote || !ready;
+      $("ppm").disabled = remote || !ready;
+      for (const id of [
+        "settings",
+        "padMenu",
+        "serverMenu",
+        "skimMenu",
+        "skimToggle",
+        "driverMenu",
+        "clientMenu",
+      ])
+        $(id).disabled = !ready;
+      $("tuneMenu").disabled = !ready || remote;
+      for (const b of $("focus").children)
+        b.disabled = remote || b.classList.contains("on");
+      $("ownerLabel").textContent = remote ? "Client tuning" : "Driver tuning";
+      $("server").classList.toggle("running", running);
+      $("server").textContent = running
+        ? "■ Stop SpyServer"
+        : "▶ Start SpyServer";
+      $("serverMenu").textContent = running
+        ? "Stop SpyServer"
+        : "Start SpyServer";
+      $("driverMenu").textContent =
+        ($("owner").value === "0" ? "✓ " : "") + "Lock to SimpSDRdrv";
+      $("clientMenu").textContent =
+        ($("owner").value === "1" ? "✓ " : "") + "Client controls tuning";
+      $("atten").classList.toggle("active", $("pad").value === "20");
+      $("padMenu").textContent =
+        ($("pad").value === "20" ? "✓ " : "") + "20 dB attenuator";
+      $("skimMenu").textContent = $("skimToggle").textContent = decoding
+        ? "Stop decoding"
+        : "Start decoding";
+    }
+    function spy(a) {
+      running = a[1] !== "Stopped";
+      peer = ["Streaming", "Connected"].includes(a[1]);
+      $("owner").value = a[2];
+      $("endpoint").textContent =
+        "SpyServer · " + a[1] + (running ? "   " + a[3] : "");
+      $("endpoint").classList.toggle("running", running);
+      $("error").textContent = a[4] || "";
+      controls();
+    }
+    const menus = [...document.querySelectorAll("#menus>div>button")];
+    function menu(open) {
+      for (const b of menus)
+        b.setAttribute("aria-expanded", String(b === open));
+    }
+    for (const b of menus) {
+      b.setAttribute("aria-haspopup", "true");
+      b.onclick = () =>
+        menu(b.getAttribute("aria-expanded") === "true" ? null : b);
+      b.onpointerenter = () => {
+        if (menus.some((x) => x.getAttribute("aria-expanded") === "true"))
+          menu(b);
+      };
+    }
+    document.addEventListener("click", (e) => {
+      if (!menus.includes(e.target)) menu(null);
+    });
+    document.addEventListener("keydown", (e) => {
+      if (document.querySelector("dialog[open]")) return;
+      if (e.key === "Escape") menu(null);
+      if (e.ctrlKey && e.key === ",") {
+        e.preventDefault();
+        $("settings").click();
+      }
+      if (
+        !e.ctrlKey &&
+        !e.altKey &&
+        e.key.toLowerCase() === "f" &&
+        e.target.tagName !== "SELECT"
+      )
+        $("tuneMenu").click();
+      const top = menus.find((x) => x.getAttribute("aria-expanded") === "true");
+      if (!top) return;
+      const items = [
+        ...top.nextElementSibling.querySelectorAll("button:enabled"),
+      ];
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const i = items.indexOf(document.activeElement);
+        items[
+          (i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length
+        ]?.focus();
+      }
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        const next =
+          menus[
+            (menus.indexOf(top) +
+              (e.key === "ArrowRight" ? 1 : -1) +
+              menus.length) %
+              menus.length
+          ];
+        menu(next);
+        next.focus();
+      }
+    });
+    $("settings").onclick = $("gear").onclick = () => {
+      $("prefs").showModal();
     };
+    $("tuneBtn").onclick = $("tuneMenu").onclick = () => {
+      $("prefs").showModal();
+      $("mhz").focus();
+      $("mhz").select();
+    };
+    $("atten").onclick = $("padMenu").onclick = () =>
+      send("pad/" + ($("pad").value === "0" ? 20 : 0));
+    $("server").onclick = $("serverMenu").onclick = () =>
+      send("server/" + Number(!running));
+    $("owner").onchange = () => send("control/" + $("owner").value);
+    $("driverMenu").onclick = () => send("control/0");
+    $("clientMenu").onclick = () => send("control/1");
+    $("guide").onclick =
+      $("connectionMenu").onclick =
+      $("endpoint").onclick =
+        () => $("connection").showModal();
+    $("aboutMenu").onclick = () => $("about").showModal();
+    $("clearMenu").onclick = () => {
+      tracks.clear();
+      $("cw").replaceChildren();
+      $("digital").replaceChildren();
+    };
+    $("skimToggle").onclick = $("skimMenu").onclick = () =>
+      send("skim/" + Number(!decoding));
+    function layout() {
+      $("split").hidden = $("panels").hidden;
+      $("waterMenu").textContent =
+        ($("water").hidden ? "" : "✓ ") + "Waterfall";
+      $("panelsMenu").textContent =
+        ($("panels").hidden ? "" : "✓ ") + "Decoder panels";
+      draw(spectrum);
+    }
+    $("panelsMenu").onclick = () => {
+      $("panels").hidden = !$("panels").hidden;
+      layout();
+    };
+    $("waterMenu").onclick = () => {
+      $("water").hidden = !$("water").hidden;
+      layout();
+    };
+    $("resetView").onclick = () => {
+      $("water").hidden = $("panels").hidden = false;
+      document.body.style.removeProperty("--panels");
+      layout();
+    };
+    $("split").onpointerdown = (e) => {
+      e.preventDefault();
+      $("split").setPointerCapture(e.pointerId);
+    };
+    $("split").onpointermove = (e) => {
+      if ($("split").hasPointerCapture(e.pointerId)) {
+        const h =
+          document.querySelector("footer").getBoundingClientRect().top -
+          e.clientY;
+        document.body.style.setProperty(
+          "--panels",
+          Math.max(130, Math.min(h, innerHeight * 0.55)) + "px",
+        );
+        draw(spectrum);
+      }
+    };
+    controls();
     $("bands").onclick = (e) => {
       if (e.target.dataset.hz) send("tune/" + e.target.dataset.hz);
     };
     $("manual").onsubmit = (e) => {
       e.preventDefault();
       send("tune/" + Math.round(1e6 * $("mhz").value));
+      $("prefs").close();
     };
     $("ppm").onchange = () => {
       if ($("ppm").checkValidity())
@@ -680,6 +1095,9 @@
       plan = [];
       if (a[0] !== "boot") $("boot").close();
       if (!live) {
+        controls();
+        $("prefs").close();
+        $("bpf").textContent = "";
         $("help").textContent = "Automatic mode selection";
         $("notice").textContent =
           a[0] === "boot" ? "RP2040 boot drive detected" : a[1];
@@ -698,6 +1116,17 @@
       hz = +a[1];
       rate = +a[2];
       active = a[5].trim().split(" ");
+      const wasDecoding = decoding;
+      decoding = !!a[5].trim();
+      if (wasDecoding !== decoding) {
+        $("panels").hidden = !decoding;
+        layout();
+      }
+      $("bpf").textContent =
+        "BPF " +
+        (+a[4] ||
+          (hz < 11000000 ? 40 : hz < 19000000 ? 20 : hz < 24000000 ? 15 : 10)) +
+        " m";
       plan = a[6].split(",").map(Number);
       $("freq").textContent = (hz / 1e6).toFixed(6).replace(/(\d{3})$/, " $1");
       $("ppm").value = a[7] / 10;
@@ -708,31 +1137,36 @@
       for (const b of $("bands").children)
         b.classList.toggle("active", +b.dataset.hz === plan[0]);
       let missing = false;
-      ["CW", "FT8", "FT4", "WSPR"].forEach((m, i) => {
-        const b = document.createElement("button"),
-          on = active.includes(m),
-          bad = active.includes(m + "!");
-        b.textContent = bad ? m + " failed" : on ? m : "Tune " + m;
-        b.className = on ? "on" : "warn";
-        b.title = i ? plan[i] / 1000 + " kHz USB" : "Vail wideband CW";
-        let target = plan[i] - 12000;
-        if (rate === 96000 && hz > 24000000 && i >= 2) target = 28154000;
-        if (rate === 96000 && hz > 19000000 && hz < 24000000 && i > 0)
-          target = 21114000;
-        b.onclick = () => send("tune/" + (i ? target : plan[0]));
-        b.disabled = on;
-        $("focus").append(b);
-        if (!on) missing = true;
-      });
-      $("help").textContent = missing
-        ? "Retune to change coverage"
-        : "All four modes in range";
+      if (decoding)
+        ["CW", "FT8", "FT4", "WSPR"].forEach((m, i) => {
+          const b = document.createElement("button"),
+            on = active.includes(m),
+            bad = active.includes(m + "!");
+          b.textContent = bad ? m + " failed" : on ? m : "Tune " + m;
+          b.className = on ? "on" : "warn";
+          b.title = i ? plan[i] / 1000 + " kHz USB" : "Vail wideband CW";
+          let target = plan[i] - 12000;
+          if (rate === 96000 && hz > 24000000 && i >= 2) target = 28154000;
+          if (rate === 96000 && hz > 19000000 && hz < 24000000 && i > 0)
+            target = 21114000;
+          b.onclick = () => send("tune/" + (i ? target : plan[0]));
+          b.disabled = on;
+          $("focus").append(b);
+          if (!on) missing = true;
+        });
+      controls();
+      $("help").textContent = !decoding
+        ? "Decoding stopped"
+        : missing
+          ? "Retune to change coverage"
+          : "All four modes in range";
       draw([]);
     }
     const events = new EventSource("/events");
     events.onmessage = (e) => {
       const a = e.data.split("|");
-      if (a[0] === "fft") fft(a[1].split(",").map(Number));
+      if (a[0] === "spy") spy(a);
+      else if (a[0] === "fft") fft(a[1].split(",").map(Number));
       else if (["wait", "boot", "live", "demo"].includes(a[0])) state(a);
       else decode(a);
     };

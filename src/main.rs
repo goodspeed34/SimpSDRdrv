@@ -1,6 +1,7 @@
 mod boot;
 mod device;
 mod skim;
+mod spy;
 mod web;
 use device::{Audio, Radio, Result};
 use skim::{BANDS, Skim, band};
@@ -16,6 +17,9 @@ use web::Hub;
 #[derive(Debug, PartialEq)]
 enum Action {
     Tune(u32),
+    Server(bool),
+    Control(bool),
+    Skim(bool),
     Pad(u32),
     Filter(u32),
     Flash(u64),
@@ -34,9 +38,10 @@ fn parse(s: &str) -> Option<Action> {
     }
     let n = val.parse::<u32>().ok()?;
     match key {
-        "tune" if (4762000..=90000000).contains(&n) && n.is_multiple_of(100) => {
-            Some(Action::Tune(n))
-        }
+        "server" if n <= 1 => Some(Action::Server(n != 0)),
+        "control" if n <= 1 => Some(Action::Control(n != 0)),
+        "skim" if n <= 1 => Some(Action::Skim(n != 0)),
+        "tune" if (4762000..=90000000).contains(&n) => Some(Action::Tune(n)),
         "pad" if matches!(n, 0 | 20) => Some(Action::Pad(n)),
         "filter" if matches!(n, 0 | 40 | 20 | 15 | 10) => Some(Action::Filter(n)),
         _ => None,
@@ -47,6 +52,7 @@ struct Settings {
     pad: u32,
     filter: u32,
     tenth_ppm: i32,
+    skim: bool,
 }
 fn check(s: &str, hz: u32) -> Result<u32> {
     let field = |prefix: &str| s.split_whitespace().find_map(|x| x.strip_prefix(prefix));
@@ -64,6 +70,8 @@ fn check(s: &str, hz: u32) -> Result<u32> {
     }
 }
 fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Action>) -> Result<()> {
+    let mut server = spy::Server::default();
+    server.publish(hub, "");
     loop {
         let lo = (prefs.hz as f64 / (1. + prefs.tenth_ppm as f64 / 1e7))
             .round()
@@ -86,7 +94,7 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
         } else {
             96000
         };
-        let mut skim = Skim::new(prefs.hz, rate);
+        let mut skim = Skim::new(prefs.hz, rate, prefs.skim);
         let mut audio = if r.is_some() {
             Some(Audio::open(rate)?)
         } else {
@@ -97,12 +105,20 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
         let mut next = Instant::now();
         loop {
             match rx.try_recv() {
-                Ok(Action::Tune(hz)) => {
+                Ok(Action::Server(on)) => server.start(on, hub),
+                Ok(Action::Control(on)) => server.control(on, hub),
+                Ok(Action::Skim(on)) => {
+                    prefs.skim = on;
+                    skim = Skim::new(prefs.hz, rate, on);
+                    tick = 0;
+                    next = Instant::now();
+                }
+                Ok(Action::Tune(hz)) if !server.remote() => {
                     prefs.hz = hz;
                     prefs.filter = 0;
                     break;
                 }
-                Ok(Action::Correction(n)) => {
+                Ok(Action::Correction(n)) if !server.remote() => {
                     prefs.tenth_ppm = n;
                     break;
                 }
@@ -128,7 +144,18 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
                 next += Duration::from_millis(10);
                 thread::sleep(next.saturating_duration_since(Instant::now()));
             }
-            skim.process(&iq)?;
+            if let Some(hz) = server.pump(hub, prefs.hz, rate, &iq) {
+                prefs.hz = hz;
+                prefs.filter = 0;
+                break;
+            }
+            // An overloaded decoder must not tear down the USB stream or SpyServer.
+            if let Err(err) = skim.process(&iq) {
+                eprintln!("{err}");
+                skim = Skim::new(prefs.hz, rate, prefs.skim);
+                tick = 0;
+                next = Instant::now();
+            }
             tick += 1;
             if tick == 1 {
                 let mode = if r.is_some() { "live" } else { "demo" };
@@ -166,6 +193,7 @@ fn run(hub: Hub, rx: Receiver<Action>, demo: bool) {
         pad: 0,
         filter: 0,
         tenth_ppm: 0,
+        skim: true,
     };
     let mut offered = None;
     let mut id = 0u64;
@@ -213,6 +241,7 @@ fn run(hub: Hub, rx: Receiver<Action>, demo: bool) {
             Err(e) => e,
         };
         offered = None;
+        spy::Server::default().publish(&hub, "");
         hub.state(format!("wait|{msg}"));
         thread::sleep(Duration::from_secs(1));
     }
@@ -232,7 +261,7 @@ mod tests {
     fn commands() {
         assert_eq!(parse("pad/20"), Some(Action::Pad(20)));
         assert_eq!(parse("tune/7100000"), Some(Action::Tune(7100000)));
-        for s in ["pad/1", "tune/0", "filter/30", "tune/7100001", "bootsel/1"] {
+        for s in ["pad/1", "tune/0", "filter/30", "tune/90000001", "bootsel/1"] {
             assert!(parse(s).is_none())
         }
         assert_eq!(
