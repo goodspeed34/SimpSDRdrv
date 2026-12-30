@@ -16,12 +16,22 @@ The server implements SpyServer 2.0 I/Q streaming at the V7 capture rate in UInt
 
 The main spectrum uses a fixed vertical scale. Select **Scale** to change the upper limit. The blue shading marks the nominal CW range. Green, violet and amber mark FT8, FT4 and WSPR. Point to a trace to read the frequency.
 
-Click **CW**, **FT8**, **FT4** or **WSPR** below the waterfall to open the separate decoder window. You can also use **View → Open decoder window**. Selecting another mode reuses the window. Closing it leaves the receiver, decoding and SpyServer running. Up to 900 recent decoder events are retained in memory for the current tuning. Use **Skimmer → Clear activity** to clear them.
+Click **CW** below the waterfall to open Morse Skimmer. **FT8**, **FT4** and **WSPR** share a separate digital results window. Both windows can stay open at once. Closing either leaves the receiver, background decoding and SpyServer running. **Skimmer → Clear activity** clears the current history and resets the open CW session.
 
-- **CW** shows the station list in the decoder window. Click a frequency line or label on the main spectrum, or a row in the list, to lock Vail to that pitch and open the transcript in the decoder window. This leaves the receiver center and SpyServer unchanged. Gold marks the selection. Gray indicates a pause. Callsigns are candidates extracted from decoded text and may contain errors.
-- The transcript stays open after the signal ends. Click inside it to freeze the text for reading, then click outside to resume following. **Esc** or **Unlock** releases the pitch. A new receiver tuning or decoder restart resets the station list and lock.
-- **FT8**, **FT4** and **WSPR** each show a detailed spectrum and waterfall on the left, with only that mode's messages on the right. The Hz column is the audio offset from the displayed USB dial. The kHz column is the absolute RF frequency. FT8 and FT4 span 0–3000 Hz with 2.5 Hz bins. WSPR spans 1400–1600 Hz with 0.5 Hz bins.
-- Switch between in-range modes without interrupting the other decoders. A **Tune** prefix indicates that selecting the mode moves the receiver. The driver prevents these retunes while a connected client owns the frequency. Retuning starts new decoder slots.
+### Morse Skimmer
+
+- The native window uses Morse Skimmer 0.5.0 and Vail. Click a trace or bandmap label to read its transcript. Shift-click to pin a frequency through gaps. Click **Unpin frequency** to release it. Drag or scroll the waterfall to pan. **View** includes level, text size and bandmap controls.
+- **F2** pauses or resumes the native receiver. **F3** opens Band Scope, **F4** opens Callsigns and **F5** opens Stats. **Ctrl+F** tunes the V7. **QSY** tunes to a selection. When you configure an external CAT radio, the radio receives these tuning commands. The V7 always respects SpyServer tuning ownership.
+- Click a marker on the main spectrum to bring up Morse Skimmer centered and pinned on that signal. **Esc** in the main window clears the driver selection. A new selection in the skimmer stays local to that window.
+- The linked window receives 48 or 96 kHz stereo I/Q directly from the driver. Its own session starts when opened. The main spectrum's background Vail instance continues independently, so the two can show different histories and callsigns. Callsigns can contain errors. The linked window follows V7 input, rate and center changes. Profiles are separate from the standalone app. Auxiliary radio and logger integrations may require their own software.
+- On a Linux host without a graphical display, the browser offers the simpler CW station list and transcript.
+
+### Digital results
+
+- FT8 and FT4 display **Band Activity** and **Rx Frequency** below the audio spectrum and waterfall. Rows show the UTC slot start, integer dB, DT in seconds, audio frequency in Hz, a mode marker (`~` or `+`) and message. Double-click a decode or click the graph to set Rx. The right pane includes signals within 10 Hz and calls to **My Call**. Enter a callsign for red highlighting. Green identifies CQ and QRZ messages. Country names come from the embedded prefix list.
+- WSPR uses one pane with UTC, dB, DT, RF frequency in MHz, drift, call, grid and dBm. Enter **My Grid** to display distance in km when a locator is decoded.
+- FT8 and FT4 span 0–3000 Hz with 2.5 Hz bins. WSPR spans 1400–1600 Hz with 0.5 Hz bins. Switching in-range modes leaves all decoders running. **Tune** moves the receiver and starts new slots. Up to 900 recent decoder events are retained per tuning. **Erase** clears the visible mode locally.
+- These receive displays follow the WSJT-X 3.0 manual examples. The FT engines use ft8_lib. Decoding sensitivity, SNR estimates, highlighting and lookup results can differ from WSJT-X. No transmit or online reporting controls are included in the digital window.
 
 Select a band to restore its primary window. Move or resize the decoder window independently of the receiver.
 
@@ -52,14 +62,16 @@ The embedded v7.uf2 comes from the local SimpSDRfw_v7/build/simpsdr.uf2 bench bu
 
 ## Build and run
 
-Use a recent stable Rust toolchain, a GNU-compatible C compiler with pthreads, PortAudio, HIDAPI and single-precision FFTW. On Debian or Ubuntu the native packages include build-essential, portaudio19-dev, libhidapi-dev and libfftw3-dev. For the Linux WebView use python3-gi and gir1.2-webkit2-4.1. Alternatively install pywebview with a working backend. The default browser opens if the native window is unavailable.
+Use a recent stable Rust toolchain, GNU Make, C and C++17 compilers, pthreads, gettext, pkg-config and wx-config. Debian/Ubuntu packages include `build-essential gettext pkg-config libwxgtk3.2-dev libboost-dev libgl-dev libcairo2-dev libcurl4-openssl-dev libpulse-dev portaudio19-dev libhidapi-dev libfftw3-dev`. For the Linux WebView use python3-gi and gir1.2-webkit2-4.1. Alternatively install pywebview with a working backend. The default browser opens if the native window is unavailable.
 
 ```sh
 cargo build --release
 ./target/release/SimpSDRdrv
 ```
 
-Keep morsedec, ft8dec, ft4dec and wsprdec beside SimpSDRdrv. Cargo builds the four native helpers during a native build. Use the build directory directly. The optional window launcher is embedded in the Rust binary. Browser mode needs no Python. Use --browser to open the browser, --headless to print the loopback URL, or --demo to run a synthetic +12.5 kHz signal without touching any USB device. Stop the browser or headless server with Ctrl+C in its terminal.
+Distribute only **SimpSDRdrv**. The binary contains all four decoder entry points, the native CW window, firmware, digital interface and country data. The driver starts copies of itself for isolated decoder processes. The plain Cargo executable uses host shared libraries. For a single Linux x86-64 AppImage, install squashfs-tools and run `APPIMAGE_RUNTIME=/path/to/type2-runtime packaging/linux.sh` with an XZ-enabled runtime. Ship `target/dist/SimpSDRdrv`. The package includes wxWidgets, PortAudio, HIDAPI, FFTW and JACK. It expects a compatible Linux desktop with GTK 3, OpenGL, PulseAudio libraries, libcurl and FUSE or AppImage extraction support.
+
+The optional window launcher is embedded in the Rust binary. Browser mode needs no Python. Use --browser to open the browser, --headless to print the loopback URL, or --demo to run a synthetic +12.5 kHz signal without touching any USB device. Stop the browser or headless server with Ctrl+C in its terminal.
 
 Linux tries the V7 USB serial port first, then HID. The account needs access to the serial port or hidraw and the stereo input. On macOS and Windows the control path uses HID. Grant microphone access for the V7 input. For macOS use a native compiler with the libraries on the header and link search paths. For Windows use a native MinGW-w64 GNU Rust environment with pthreads and matching libraries. Only Linux has been tested on hardware. The computer must expose a stereo input containing SimpSDR v7 in its name.
 
@@ -69,7 +81,9 @@ Rust owns discovery, tuning, audio capture, FFT, USB sideband extraction, proces
 
 ```sh
 cargo test --release
-cargo clippy --all-targets -- -D warnings
+cargo clippy --release --all-targets -- -D warnings
+node tests/results.cjs
+tests/window.sh  # Linux, with Xvfb, xdotool, curl and xauth
 (cd target/release && python3 ../../engines/tests/signals.py)
 ```
 

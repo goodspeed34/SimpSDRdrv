@@ -91,6 +91,7 @@ fn route(headers: &str, host: &str, tx: &SyncSender<Action>) -> u16 {
     match first {
         "GET / HTTP/1.1" => 200,
         "GET /events HTTP/1.1" => 201,
+        "GET /cty.dat HTTP/1.1" => 202,
         _ => {
             if field("Origin") != Some(&format!("http://{host}")) || field("X-SimpSDR") != Some("1")
             {
@@ -106,6 +107,11 @@ fn route(headers: &str, host: &str, tx: &SyncSender<Action>) -> u16 {
             if tx.try_send(cmd).is_ok() { 204 } else { 503 }
         }
     }
+}
+fn native_cw() -> bool {
+    !cfg!(target_os = "linux")
+        || std::env::var_os("DISPLAY").is_some()
+        || std::env::var_os("WAYLAND_DISPLAY").is_some()
 }
 fn handle(
     stream: impl Read + Write,
@@ -131,6 +137,16 @@ fn handle(
             out,
             "{ok}Content-Type: text/html; charset=utf-8\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'\r\n\r\n{}",
             include_str!("index.html")
+                .replace("/* RESULTS_JS */", include_str!("results.js"))
+                .replace(
+                    "/* NATIVE_CW */ false",
+                    if native_cw() { "true" } else { "false" }
+                )
+        ),
+        202 => write!(
+            out,
+            "{ok}Content-Type: text/plain; charset=utf-8\r\n\r\n{}",
+            include_str!("../engines/vendor/cty.dat")
         ),
         201 => {
             let (sender, rx) = std::sync::mpsc::sync_channel(128);

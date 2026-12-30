@@ -15,7 +15,9 @@ modes = os.environ.get('SKIM_TEST_MODES', 'ft8 ft4 wspr cw').split()
 
 def run(mode, samples, side='usb', rate=12000, framed=False):
     iq = mode == 'cw'
-    cmd = ['./morsedec','--snr','0'] if iq else ['./'+mode+'dec', '--aligned']
+    name = 'morsedec' if iq else mode + 'dec'
+    cmd = ['./SimpSDRdrv', '--decoder', mode.upper()]
+    cmd += ['--snr', '0'] if iq else ['--aligned']
     env = dict(os.environ, SKIM_RECEIVER='rx0', SKIM_CENTER_HZ='14000000',
                SKIM_FORMAT='cf32' if iq else 's16le', SKIM_STREAM='iq' if iq else 'af',
                SKIM_SAMPLE_RATE=str(rate), SKIM_SIDEBAND=side)
@@ -39,7 +41,7 @@ def run(mode, samples, side='usb', rate=12000, framed=False):
         samples.byteswap()
     assert b'runtime error:' not in result.stderr, result.stderr
     lines = result.stdout.decode().splitlines()
-    assert lines.pop(0) == f'HELLO|1|{cmd[0][2:]}|{mode.upper()}'
+    assert lines.pop(0) == f'HELLO|1|{name}|{mode.upper()}'
     return lines
 
 

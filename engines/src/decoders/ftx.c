@@ -99,7 +99,7 @@ decode(const int16_t *pcm)
 		    (cand[i].time_offset +
 		     (cand[i].time_sub + 1.) / mon.wf.time_osr - 1.5) *
 		    mon.symbol_period;
-		report_audio(hz, estimate(&cand[i], &msg), start - .5, text);
+		report_audio(hz, estimate(&cand[i], &msg), start - .5, text, 0);
 	}
 }
 int

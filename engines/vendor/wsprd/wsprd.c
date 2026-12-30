@@ -1132,7 +1132,7 @@ npoints=downsample(pcm,2,idat,qdat);dialfreq=0;date[0]=uttime[0]=0;
 
     for (i=0; i<uniques; i++)
         report_audio(1e6*decodes[i].freq, decodes[i].snr,
-                     decodes[i].dt, decodes[i].message);
+                     decodes[i].dt, decodes[i].message, decodes[i].drift);
 
     fftwf_free(fftin);
     fftwf_free(fftout);

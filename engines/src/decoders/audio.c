@@ -8,18 +8,20 @@ static struct input input;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t wake = PTHREAD_COND_INITIALIZER;
 static int16_t *pending;
+/* Owned by the active decoder until pending is released under lock. */
+static uint64_t slot_ms;
 static bool finished;
 static void (*engine)(const int16_t *);
 
 void
-report_audio(double offset, double snr, double dt, const char *message)
+report_audio(double offset, double snr, double dt, const char *message, double drift)
 {
 	double hz = input.dial + input.sign * offset;
 	if (!isfinite(hz) || hz < 1 || hz > UINT32_MAX || !isfinite(snr) ||
 	    !isfinite(dt) || !*message || strpbrk(message, "\r\n"))
 		return;
-	printf("MSG|%u|%.1f|%.3f|%s\n", (uint32_t)llround(hz), snr, dt,
-	       message);
+	printf("MSG|%u|%.1f|%.3f|%s|%llu|%.0f\n", (uint32_t)llround(hz), snr, dt,
+	       message, (unsigned long long)slot_ms, drift);
 }
 
 /* The reader owns one slot while the engine owns the other. Keep draining
@@ -44,13 +46,15 @@ consume(void *unused)
 	return NULL;
 }
 static size_t
-phase(size_t count, size_t received)
+phase(size_t count, size_t received, uint64_t *origin)
 {
 	struct timespec t;
 	clock_gettime(CLOCK_REALTIME, &t);
 	uint64_t n = (uint64_t)t.tv_sec * 12000 +
 		     (uint64_t)t.tv_nsec * 12000 / 1000000000;
-	return (n + count - received) % count;
+	n -= received;
+	*origin = n - n % count;
+	return n % count;
 }
 
 int
@@ -79,6 +83,7 @@ audio_slots(int argc, char **argv, const char *name, const char *mode,
 	int16_t *slot = storage;
 	size_t pos = 0, skip = 0, got;
 	bool first = true;
+	uint64_t start = 0;
 	while ((got = fread(bytes, 1, sizeof(bytes), stdin)) != 0) {
 		if (got % 2) {
 			fprintf(stderr, "truncated PCM sample\n");
@@ -86,7 +91,8 @@ audio_slots(int argc, char **argv, const char *name, const char *mode,
 		}
 		got /= 2;
 		if (!aligned) {
-			size_t actual = phase(count, got);
+			uint64_t origin;
+			size_t actual = phase(count, got, &origin);
 			size_t expected = skip ? count - skip : pos;
 			size_t delta = (actual + count - expected) % count;
 			if (first || (delta > 3600 && count - delta > 3600)) {
@@ -94,10 +100,12 @@ audio_slots(int argc, char **argv, const char *name, const char *mode,
 				 * after a gap such as a paused receiver or a
 				 * stalled network. */
 				first = false;
+				start = origin + count;
 				pos = 0;
 				skip = (count - actual) % count;
 				if (actual < 2400) {
 					skip = 0;
+					start = origin;
 					pos = actual;
 					memset(slot, 0, pos * sizeof(*slot));
 				}
@@ -114,7 +122,10 @@ audio_slots(int argc, char **argv, const char *name, const char *mode,
 			if (pos < count)
 				continue;
 			pos = 0;
+			uint64_t stamp = start / 12;
+			start += count;
 			if (aligned) {
+				slot_ms = stamp;
 				decode(slot);
 				continue;
 			}
@@ -122,6 +133,7 @@ audio_slots(int argc, char **argv, const char *name, const char *mode,
 			if (pending)
 				fprintf(stderr, "slot dropped, decoder busy\n");
 			else {
+				slot_ms = stamp;
 				pending = slot;
 				slot =
 				    slot == storage ? storage + count : storage;

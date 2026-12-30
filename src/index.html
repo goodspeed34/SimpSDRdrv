@@ -673,6 +673,127 @@
       color: var(--a);
       border-color: var(--a);
     }
+    .decoder #panels.digital {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(105px, 32%) minmax(0, 1fr);
+    }
+    .decoder #logPane {
+      background: #efefef;
+      color: black;
+      color-scheme: light;
+      padding: 6px 12px 0;
+      font:
+        13px Arial,
+        sans-serif;
+    }
+    #logs,
+    .results,
+    #options,
+    #ftOptions {
+      display: flex;
+      gap: 5px;
+      min-height: 0;
+    }
+    #logs,
+    .results {
+      flex: 1;
+      min-width: 0;
+    }
+    .results {
+      flex-direction: column;
+    }
+    .caption {
+      text-align: center;
+      line-height: 23px;
+    }
+    .columns,
+    .messages {
+      font:
+        15px/18px "Liberation Mono",
+        "Courier New",
+        monospace;
+      white-space: pre;
+      text-align: left;
+    }
+    .columns {
+      padding: 6px 7px;
+      background: #aaa;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .messages {
+      flex: 1;
+      background: white;
+      padding: 5px 7px;
+      overflow: auto;
+      user-select: text;
+      scrollbar-gutter: stable;
+    }
+    .messages div {
+      width: max-content;
+      min-width: 100%;
+    }
+    .messages .cq {
+      background: #6f6;
+    }
+    .messages .mine {
+      background: #f66;
+    }
+    .messages .divider {
+      background: lightgray;
+    }
+    #options,
+    #ftOptions {
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+    #options {
+      padding: 6px 0;
+    }
+    #options input,
+    #options button {
+      font: inherit;
+      color: black;
+      min-height: 0;
+      border: 1px solid #999;
+      background: white;
+      padding: 3px;
+      border-radius: 2px;
+      text-transform: uppercase;
+    }
+    #options button {
+      padding: 4px 18px;
+      background: linear-gradient(white, #ddd);
+      text-transform: none;
+    }
+    #options button:active {
+      background: #cee5fa;
+    }
+    #options input[type="checkbox"] {
+      vertical-align: middle;
+      margin: 0;
+    }
+    #options label {
+      color: #121212;
+      white-space: nowrap;
+    }
+    @media (max-width: 950px) {
+      .columns,
+      .messages {
+        font-size: 13px;
+        line-height: 16px;
+      }
+    }
+    @media (max-width: 720px) {
+      #logs {
+        flex-direction: column;
+      }
+      .decoder #panels.digital {
+        grid-template-rows: 100px 1fr;
+      }
+    }
   </style>
   <header>
     <svg
@@ -926,29 +1047,47 @@
       ><canvas id="fall" width="800" height="150"></canvas>
     </section>
     <section id="logPane" hidden>
-      <div class="row">
-        <h2 id="logTitle"></h2>
-        <span class="right muted" id="period"></span>
+      <div id="logs">
+        <div class="results">
+          <div class="caption" id="bandTitle">Band Activity</div>
+          <div class="columns" id="bandHead"></div>
+          <div
+            class="messages"
+            id="digital"
+            tabindex="0"
+            aria-label="Band Activity"
+          ></div>
+        </div>
+        <div class="results" id="rxPane">
+          <div class="caption">Rx Frequency</div>
+          <div class="columns" id="rxHead"></div>
+          <div
+            class="messages"
+            id="rxLines"
+            tabindex="0"
+            aria-label="Rx Frequency"
+          ></div>
+        </div>
       </div>
-      <div class="scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>UTC</th>
-              <th>dB</th>
-              <th>DT</th>
-              <th>Hz</th>
-              <th>kHz</th>
-              <th>Message</th>
-            </tr>
-          </thead>
-          <tbody id="digital"></tbody>
-          <tfoot>
-            <tr>
-              <th class="empty" colspan="6" id="waiting"></th>
-            </tr>
-          </tfoot>
-        </table>
+      <div id="options">
+        <button id="erase">Erase</button>
+        <span id="ftOptions">
+          <label
+            >Rx
+            <input type="number" id="rxHz" min="0" max="6000" value="1500" />
+            Hz</label
+          >
+          <label>My Call <input id="myCall" size="9" maxlength="14" /></label>
+          <label><input type="checkbox" id="cqOnly" /> CQ only</label>
+        </span>
+        <label id="gridOption"
+          >My Grid <input id="grid" size="7" maxlength="6"
+        /></label>
+        <label
+          ><input type="checkbox" id="separators" checked /> Blank line between
+          periods</label
+        >
+        <span class="right" id="period"></span>
       </div>
     </section>
   </div>
@@ -982,8 +1121,13 @@
       $("panels").before($("notice"));
       document.title = "SimpSDRdrv · Decoder";
     }
+    const nativeCW = /* NATIVE_CW */ false;
     let popup = null;
     function openDecoder(mode) {
+      if (mode === "CW" && nativeCW) {
+        send("morse/1");
+        return;
+      }
       if (decoderWindow) return;
       const bridge = window.webkit?.messageHandlers?.decoder;
       if (bridge) {
@@ -1397,6 +1541,17 @@
           H - 5,
         );
       }
+      if (!wspr && rx[selected] <= 3000) {
+        const x = (rx[selected] * W) / 3000;
+        g.fillStyle = "#48ff74";
+        g.fillRect(x, 0, 1, H - 21);
+        g.fillRect(
+          x,
+          0,
+          Math.ceil((W * (selected === "FT4" ? 90 : 50)) / 3000),
+          3,
+        );
+      }
       if (!bins.length) return;
       g.beginPath();
       bins.forEach((b, i) =>
@@ -1434,16 +1589,7 @@
         " MHz";
     };
     $("detailPane").onpointerleave = () => ($("detailCursor").textContent = "");
-    function filterMessages() {
-      let n = 0;
-      for (const r of $("digital").rows) {
-        r.hidden =
-          r.dataset.mode !== selected || +r.dataset.dial !== modeDial(selected);
-        if (!r.hidden) n++;
-      }
-      $("waiting").parentElement.parentElement.hidden = n > 0;
-      $("waiting").textContent = "Waiting for " + selected + " messages";
-    }
+    /* RESULTS_JS */
     function view(mode) {
       const changed = mode !== selected;
       selected = mode;
@@ -1469,7 +1615,7 @@
       if (!cw) {
         $("detailTitle").textContent = mode + " spectrum";
         $("dial").textContent = (modeDial(mode) / 1e6).toFixed(4) + " MHz USB";
-        $("logTitle").textContent = mode + " activity";
+
         $("period").textContent =
           { FT8: "15 s", FT4: "7.5 s", WSPR: "120 s" }[mode] + " slots";
         filterMessages();
@@ -1477,6 +1623,7 @@
       layout();
     }
     function choose(mode) {
+      if (mode === "CW" && nativeCW) return openDecoder(mode);
       pendingMode = mode;
       if (!decoderWindow) openDecoder(mode);
       if (!active.includes(mode)) {
@@ -1621,7 +1768,11 @@
       const [mode, type, id] = a;
       if (type === "PIN") {
         if (+id === 0) {
-          if (locked) lock(null, false);
+          if (locked) {
+            const before = selected;
+            lock(null, false);
+            if (decoderWindow && before !== "CW") view(before);
+          }
           return;
         }
         const t = [...tracks.values()].reverse().find((t) => t.freq === +id);
@@ -1630,7 +1781,7 @@
           if (locked !== t) {
             const before = selected;
             lock(t, false);
-            if (replaying && before !== "CW") view(before);
+            if (decoderWindow && before !== "CW") view(before);
           }
           follow();
           markers();
@@ -1691,19 +1842,7 @@
           markers();
         }
       } else if (type === "MSG" && decoderWindow) {
-        const dial = modeDial(mode);
-        const r = row("digital", [
-          new Date(stamp).toISOString().slice(11, 19),
-          a[3],
-          Number(a[4]).toFixed(2),
-          +id - dial,
-          (id / 1000).toFixed(3),
-          a.slice(5).join("|"),
-        ]);
-        r.dataset.mode = mode;
-        r.dataset.dial = dial;
-        if ($("digital").rows.length > 900) $("digital").deleteRow(-1);
-        if (!replaying) filterMessages();
+        report(a, stamp);
       }
     }
     setInterval(() => {
@@ -1730,7 +1869,7 @@
           : "Scanning";
       $("focus").replaceChildren();
       clearCW();
-      $("digital").replaceChildren();
+      clearReports();
       detailBins.clear();
       histories.clear();
       $("fall").getContext("2d").clearRect(0, 0, 800, 150);
@@ -1799,7 +1938,11 @@
         : active.filter((m) => modes.includes(m)).length + " modes running";
       const target = active.includes(pendingMode) ? pendingMode : selected;
       if (active.includes(target)) pendingMode = null;
-      view(active.includes(target) || !decoding ? target : "CW");
+      const fallback =
+        decoderWindow && nativeCW
+          ? modes.slice(1).find((m) => active.includes(m))
+          : null;
+      view(active.includes(target) || !decoding ? target : fallback || "CW");
     }
     const events = new EventSource("/events");
     events.onmessage = (e) => {
@@ -1817,7 +1960,7 @@
       }
       if (a[0] === "clear") {
         clearCW();
-        $("digital").replaceChildren();
+        clearReports();
         filterMessages();
         return;
       }

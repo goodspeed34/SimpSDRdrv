@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include <windows.h>
+#include "version.h"
+
+MORSESKIMMER ICON "icons/app.ico"
+1 RT_MANIFEST "morseskimmer.manifest"
+#ifdef MS_EMBED_CATALOG
+MORSESKIMMER_ZH_CN MOFILE "morseskimmer.mo"
+#endif
+
+1 VERSIONINFO
+FILEVERSION MS_VERSION_NUM
+PRODUCTVERSION MS_VERSION_NUM
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "FileDescription", "Morse Skimmer"
+            VALUE "FileVersion", MS_VERSION
+            VALUE "LegalCopyright", "Copyright (C) 2026 Gong BI1XJT <BI1XJT@rad1o.cn>"
+            VALUE "ProductName", "Morse Skimmer"
+            VALUE "ProductVersion", MS_VERSION
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END
