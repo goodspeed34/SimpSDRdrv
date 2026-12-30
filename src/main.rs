@@ -17,6 +17,7 @@ use web::Hub;
 #[derive(Debug, PartialEq)]
 enum Action {
     Tune(u32),
+    Pin(u32),
     Server(bool),
     Control(bool),
     Skim(bool),
@@ -38,6 +39,7 @@ fn parse(s: &str) -> Option<Action> {
     }
     let n = val.parse::<u32>().ok()?;
     match key {
+        "pin" if n <= 90100000 => Some(Action::Pin(n)),
         "server" if n <= 1 => Some(Action::Server(n != 0)),
         "control" if n <= 1 => Some(Action::Control(n != 0)),
         "skim" if n <= 1 => Some(Action::Skim(n != 0)),
@@ -105,6 +107,7 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
         let mut next = Instant::now();
         loop {
             match rx.try_recv() {
+                Ok(Action::Pin(hz)) if hz == 0 || hz.abs_diff(prefs.hz) < rate / 2 => skim.pin = hz,
                 Ok(Action::Server(on)) => server.start(on, hub),
                 Ok(Action::Control(on)) => server.control(on, hub),
                 Ok(Action::Skim(on)) => {
@@ -178,6 +181,11 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
             }
             if tick.is_multiple_of(6) {
                 hub.send(format!("fft|{}", skim.spectrum()));
+            }
+            if tick.is_multiple_of(10) {
+                for detail in skim.details() {
+                    hub.send(detail);
+                }
             }
             if tick.is_multiple_of(200)
                 && let Some(r) = &r

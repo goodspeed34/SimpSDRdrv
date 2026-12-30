@@ -28,7 +28,74 @@ pub fn band(hz: u32) -> usize {
 pub fn covered(hz: u32, rate: u32, dial: u32) -> bool {
     dial >= hz - rate / 2 + 1000 && dial + 4000 <= hz + rate / 2 - 1000
 }
+// A longer transform of the actual 12 kHz sideband resolves individual
+// digital signals that would share one bin on the wideband display.
+struct Detail {
+    fft: Arc<dyn Fft<f32>>,
+    window: Vec<f32>,
+    history: Vec<f32>,
+    pos: usize,
+    range: std::ops::RangeInclusive<usize>,
+}
+impl Detail {
+    fn new(wspr: bool) -> Self {
+        let (n, range) = if wspr {
+            (24000, 2800..=3200)
+        } else {
+            (4800, 0..=1200)
+        };
+        Self {
+            fft: FftPlanner::new().plan_fft_forward(n),
+            window: (0..n)
+                .map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / n as f32).cos())
+                .collect(),
+            history: vec![0.; n],
+            pos: 0,
+            range,
+        }
+    }
+    fn push(&mut self, sample: f32) {
+        self.history[self.pos] = sample;
+        self.pos = (self.pos + 1) % self.history.len();
+    }
+    fn levels(&self) -> Vec<i16> {
+        let mut frame: Vec<_> = self.history[self.pos..]
+            .iter()
+            .chain(&self.history[..self.pos])
+            .zip(&self.window)
+            .map(|(x, w)| C::new(x * w, 0.))
+            .collect();
+        self.fft.process(&mut frame);
+        let scale = (frame.len() as f32 / 4.).powi(2);
+        frame[self.range.clone()]
+            .iter()
+            .map(|z| (10. * (z.norm_sqr() / scale).log10()).clamp(-155., 0.) as i16)
+            .collect()
+    }
+}
+#[test]
+fn sideband_resolution() {
+    for (wspr, hz, bin) in [(false, 1350., 540), (true, 1503.5, 207)] {
+        let mut d = Detail::new(wspr);
+        for t in 0..25000 {
+            d.push(0.001 * (std::f32::consts::TAU * hz * t as f32 / 12000.).sin());
+        }
+        let levels = d.levels();
+        assert_eq!(
+            levels
+                .iter()
+                .enumerate()
+                .max_by_key(|(_, db)| *db)
+                .unwrap()
+                .0,
+            bin
+        );
+        assert!((levels[bin] + 60).abs() <= 1);
+    }
+}
+
 struct Worker {
+    detail: Option<Detail>,
     child: Child,
     input: SyncSender<Vec<u8>>,
     mode: usize,
@@ -61,7 +128,7 @@ impl Worker {
         ));
         let mut cmd = Command::new(exe);
         if iq {
-            cmd.args(["--snr", "0"]);
+            cmd.env("SIMP_CW_PIN", "1").args(["--snr", "0"]);
         }
         #[cfg(windows)]
         {
@@ -96,13 +163,17 @@ impl Worker {
         });
         thread::spawn(move || {
             for line in reader.lines().map_while(Result::ok) {
-                if line.starts_with("TEXT|") || line.starts_with("MSG|") || line.starts_with("END|")
+                if line.starts_with("PIN|")
+                    || line.starts_with("TEXT|")
+                    || line.starts_with("MSG|")
+                    || line.starts_with("END|")
                 {
                     let _ = tx.try_send(format!("{}|{}", MODES[mode], line));
                 }
             }
         });
         Ok(Self {
+            detail: (!iq).then(|| Detail::new(mode == 3)),
             child,
             input,
             mode,
@@ -123,6 +194,7 @@ pub struct Skim {
     prev: Vec<C>,
     frame: Vec<C>,
     peak: Vec<f32>,
+    pub pin: u32,
     pub modes: String,
 }
 impl Skim {
@@ -161,6 +233,7 @@ impl Skim {
             prev: vec![C::default(); n / 2],
             frame: vec![C::default(); n],
             peak: vec![0.; n / 2],
+            pin: 0,
             modes,
         }
     }
@@ -178,7 +251,11 @@ impl Skim {
         }
         for w in &mut self.workers {
             let bytes = if w.mode == 0 {
-                iq.iter().flat_map(|x| x.to_le_bytes()).collect()
+                self.pin
+                    .to_le_bytes()
+                    .into_iter()
+                    .chain(iq.iter().flat_map(|x| x.to_le_bytes()))
+                    .collect()
             } else {
                 usb(&self.frame, w, &*self.inverse)
             };
@@ -193,6 +270,19 @@ impl Skim {
     }
     pub fn lines(&self) -> impl Iterator<Item = String> + '_ {
         self.rx.try_iter()
+    }
+    pub fn details(&self) -> impl Iterator<Item = String> + '_ {
+        self.workers.iter().filter_map(|w| {
+            let bins = w.detail.as_ref()?.levels();
+            Some(format!(
+                "detail|{}|{}",
+                MODES[w.mode],
+                bins.iter()
+                    .map(i16::to_string)
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ))
+        })
     }
     pub fn spectrum(&mut self) -> String {
         let scale = (self.frame.len() as f32 / 2.).powi(2);
@@ -222,6 +312,7 @@ fn usb(frame: &[C], worker: &mut Worker, inverse: &dyn Fft<f32>) -> Vec<u8> {
         let phase = worker.phase as f32 * std::f32::consts::TAU / 12000.;
         let sample = (z.re * phase.cos() + z.im * phase.sin()) / frame.len() as f32;
         worker.phase = (worker.phase + worker.residual) % 12000;
+        worker.detail.as_mut().unwrap().push(sample);
         bytes.extend_from_slice(&((sample * 32768. * 64.) as i16).to_le_bytes());
     }
     bytes

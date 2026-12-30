@@ -6,17 +6,22 @@ Connect one V7 and launch **SimpSDRdrv** (SimpSDRdrv.exe on Windows). The app op
 
 Click **Start SpyServer** in the toolbar. On the same computer, choose **SpyServer** in SDR++ or **Airspy (SPY Server)** in SDR Console. Connect to `127.0.0.1` on port `5555` and start reception. Choose Float32 if offered. The status bar shows listening, connected or streaming. Click the status for connection details. The server starts off and accepts one local client at a time.
 
-- **Driver locked** keeps the V7 center frequency under SimpSDRdrv control. Match the client display to the driver's center if the client does not follow updates.
-- **SpyServer client** hands center tuning to the connected client. Local tuning returns on disconnect or as soon as you select Driver locked.
+- The lock segment of the SpyServer button switches tuning ownership without stopping the stream. **Locked** keeps the V7 center frequency under SimpSDRdrv control. Match the client display to the driver's center if the client does not follow updates.
+- **Client** hands center tuning to the connected client. Local tuning returns on disconnect or as soon as you select Locked.
 - **Stop SpyServer** closes the client connection and listener while reception continues. **Stop decoding** releases the skimmers while keeping the spectrum, waterfall and server available.
 
 The server implements SpyServer 2.0 I/Q streaming at the V7 capture rate in UInt8, Int16, Int24 or Float32. It has no server-side decimation or FFT stream. SDR++ 1.3.2 was tested on Linux with live V7 I/Q. SDR Console has not been tested.
 
 ## Using the receiver
 
-The upper display shows relative signal level in dBFS and a waterfall. Point at a trace to read its frequency. Vail follows simultaneous CW signals across the passband. The digital activity log lists receive time in UTC, mode, SNR, timing offset in seconds, absolute frequency and message. These are local receive results. Nothing is uploaded.
+The main spectrum uses a fixed vertical scale. Select **Scale** to change the upper limit. The blue shading marks the nominal CW range. Green, violet and amber mark FT8, FT4 and WSPR. Point to a trace to read the frequency.
 
-Select a band to retune. Green modes are running. A **Tune** button moves the receiver to a signal window outside the current passband. Selecting the band again restores its primary window. Retuning starts new decoder slots. Allow a complete slot for digital decoding.
+- **CW** shows a full-width station list and labeled frequency lines. Click a line, label or row to lock Vail to that pitch and open the transcript below the spectrum. This leaves the receiver center and SpyServer unchanged. Gold marks the selection. Gray indicates a pause. Callsigns are candidates extracted from decoded text and may contain errors.
+- The transcript stays open after the signal ends. Click inside it to freeze the text for reading, then click outside to resume following. **Esc** or **Unlock** releases the pitch. A new receiver tuning or decoder restart resets the station list and lock.
+- **FT8**, **FT4** and **WSPR** each show a detailed spectrum and waterfall on the left, with only that mode's messages on the right. The Hz column is the audio offset from the displayed USB dial. The kHz column is the absolute RF frequency. FT8 and FT4 span 0–3000 Hz with 2.5 Hz bins. WSPR spans 1400–1600 Hz with 0.5 Hz bins.
+- Switch between in-range modes without interrupting the other decoders. A **Tune** prefix indicates that selecting the mode moves the receiver. The driver prevents these retunes while a connected client owns the frequency. Retuning starts new decoder slots.
+
+Select a band to restore its primary window. Drag the divider to resize the activity area.
 
 | Band | Center MHz | FT8 USB MHz | FT4 USB MHz | WSPR USB MHz | Digital modes at startup on this band |
 | --- | ---: | ---: | ---: | ---: | --- |
@@ -29,7 +34,7 @@ One V7 captures 96 kHz at a time. The 15 m alternate center of 21.114 MHz covers
 
 **Receiver → Receiver settings** opens a dialog for manual tuning in 1 Hz steps, 0 or 20 dB attenuation, a filter override and LO error correction. Enter positive ppm if the oscillator runs high. The default is zero. Use a measured value for your board. New tuning restores automatic filtering. Settings last until the app closes. Exiting leaves the radio at its last settings.
 
-Press F to tune or Ctrl+, for receiver settings. Drag the divider to resize the decoder panels. The View menu controls the waterfall, decoder panels and layout reset.
+Press F to tune or Ctrl+, for receiver settings. The View menu controls the waterfall, decoder panels and layout reset.
 
 ## Firmware recovery
 

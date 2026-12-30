@@ -13,7 +13,7 @@ tones = Path(__file__).with_name('tones.txt').read_text().split()
 modes = os.environ.get('SKIM_TEST_MODES', 'ft8 ft4 wspr cw').split()
 
 
-def run(mode, samples, side='usb', rate=12000):
+def run(mode, samples, side='usb', rate=12000, framed=False):
     iq = mode == 'cw'
     cmd = ['./morsedec','--snr','0'] if iq else ['./'+mode+'dec', '--aligned']
     env = dict(os.environ, SKIM_RECEIVER='rx0', SKIM_CENTER_HZ='14000000',
@@ -21,7 +21,19 @@ def run(mode, samples, side='usb', rate=12000):
                SKIM_SAMPLE_RATE=str(rate), SKIM_SIDEBAND=side)
     if sys.byteorder != 'little':
         samples.byteswap()
-    result = subprocess.run(cmd, input=samples.tobytes(), env=env,
+    data = samples.tobytes()
+    if framed:
+        env['SIMP_CW_PIN'] = '1'
+        size = rate // 100 * 8
+        def target(block):
+            if 300 <= block < 800:
+                return 13996500
+            if 800 <= block < 1300:
+                return 14002800
+            return 0
+        data = b"".join(target(i // size).to_bytes(4, 'little') + data[i:i+size]
+                        for i in range(0, len(data), size))
+    result = subprocess.run(cmd, input=data, env=env,
                             capture_output=True, check=True, timeout=90)
     if sys.byteorder != 'little':
         samples.byteswap()
@@ -84,6 +96,12 @@ def cw():
                     samples[2*pos] += .2 * math.cos(angle)
                     samples[2*pos+1] += .2 * math.sin(angle)
                 pos += 1
+    framed = run('cw', samples, rate=rate, framed=True)
+    assert [r for r in framed if r.startswith("PIN|")] == [
+        "PIN|13996500", "PIN|14002800", "PIN|0"]
+    for offset, call in signals:
+        assert call in ''.join(r.split('|')[-1] for r in framed if r.startswith('TEXT|') and
+                               abs(int(r.split('|')[2]) - 14000000 - offset) < 15), framed
     channels = {}
     for row in run('cw', samples, rate=rate):
         fields = row.split('|')

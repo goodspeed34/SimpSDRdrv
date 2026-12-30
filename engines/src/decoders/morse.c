@@ -145,6 +145,50 @@ feed(vail_api *h, const float *power, const float *spectrum, int start,
 		API_FeedBins(h, spectrum + 2 * start, outside);
 }
 
+/* SimpSDRdrv prefixes each 10 ms block with an absolute frequency or
+ * zero to release the lock. Retain raw cf32 stdin for standalone use. */
+static size_t
+read_iq(float *samples, size_t need, unsigned rate, uint32_t *target)
+{
+	static size_t remaining;
+	size_t got = 0;
+	while (got < need) {
+		if (!remaining) {
+			unsigned char b[4];
+			if (fread(b, 1, 4, stdin) != 4)
+				break;
+			*target = (uint32_t)b[0] | (uint32_t)b[1] << 8 |
+			          (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24;
+			remaining = 2 * (rate / 100);
+		}
+		size_t n = need - got < remaining ? need - got : remaining;
+		size_t count = fread(samples + got, sizeof(float), n, stdin);
+		got += count;
+		remaining -= count;
+		if (count != n)
+			break;
+	}
+	return got;
+}
+
+static int
+pin(vail_api **engines, int old, uint32_t hz, uint32_t dial, int bins, double step)
+{
+	if (old >= 0) {
+		int state = API_State(engines[old]);
+		if (state == API_STATE_LOCKED_PAUSE || state == API_STATE_LOCKED_DECODING)
+			API_PitchLock(engines[old], API_Pitch(engines[old]));
+	}
+	long bin = lround(((double)hz - dial) / step) + bins / 2;
+	if (!hz || bin < 0 || bin >= bins)
+		return -1;
+	/* Invert collect()'s mapping from the overlapping Vail grids to RF. */
+	int engine = (int)bin / STEP;
+	int pitch = (int)lround(200 + (bin % STEP + MARGIN) * 7.8125);
+	API_PitchLock(engines[engine], pitch);
+	return engine;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -183,9 +227,18 @@ main(int argc, char **argv)
 	_Static_assert(sizeof(float) == 4, "cf32 requires 32-bit float");
 	const uint16_t one = 1;
 	unsigned frame = 0, silent = 0;
+	const bool framed = getenv("SIMP_CW_PIN") != NULL;
+	uint32_t target = 0, previous = 0;
+	int pinned = -1;
 	for (;;) {
 		size_t need = 2 * vail_iq_hop(iq);
-		size_t got = fread(samples, sizeof(float), need, stdin);
+		size_t got = framed ? read_iq(samples, need, in.rate, &target)
+		                    : fread(samples, sizeof(float), need, stdin);
+		if (target != previous) {
+			pinned = pin(engines, pinned, target, in.dial, bins, step);
+			previous = target;
+			printf("PIN|%u\n", pinned < 0 ? 0 : target);
+		}
 		if (!got && ++silent > VAIL_FE_DELAY)
 			break;
 		if (got < need)

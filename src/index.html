@@ -22,7 +22,9 @@
     #notice:empty {
       display: none;
     }
-    #panels section > .row { height: 42px; }
+    #panels section > .row {
+      height: 42px;
+    }
     #panels section {
       min-width: 0;
     }
@@ -249,13 +251,6 @@
       color: inherit;
       width: 18px;
     }
-    #owner {
-      color: white;
-      margin-left: 4px;
-    }
-    #server {
-      min-width: 146px;
-    }
     #server.running {
       background: #402830;
       border-color: #ba636b;
@@ -397,11 +392,6 @@
       min-height: 24px;
       padding: 3px 8px;
     }
-    #focus .on {
-      color: var(--a);
-      background: #113530;
-      border-color: #266558;
-    }
     @media (max-width: 940px) {
       #panels {
         grid-template-columns: 1fr 1fr;
@@ -435,6 +425,217 @@
     .warn,
     #error {
       color: #ffca7c;
+    }
+    #spyGroup {
+      display: flex;
+      align-items: stretch;
+    }
+    #server {
+      border-radius: 4px 0 0 4px;
+      min-width: 142px;
+    }
+    #owner {
+      border-radius: 0 4px 4px 0;
+      border-color: var(--a);
+      background: #15342f;
+      color: var(--a);
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      min-width: 89px;
+      justify-content: center;
+    }
+    #owner svg {
+      width: 16px;
+      color: currentColor;
+    }
+    #owner[aria-pressed="false"] {
+      background: #1e3044;
+      color: #acdaff;
+      border-color: #739dc1;
+    }
+    #owner[aria-pressed="true"] #shackle {
+      transform: translateY(0);
+    }
+    #owner[aria-pressed="false"] #shackle {
+      transform: translateX(6px);
+    }
+    #owner:hover {
+      filter: brightness(1.25);
+    }
+    #server.running + #owner {
+      border-left: 0;
+    }
+    #scale,
+    #unlock {
+      padding: 2px 6px;
+      min-height: 23px;
+      font-size: 12px;
+    }
+    #panels {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: 1fr;
+      height: var(--panels, 37vh);
+      min-height: 155px;
+    }
+    #panels.digital {
+      grid-template-columns: minmax(0, 44fr) minmax(0, 56fr);
+      height: var(--panels, 48vh);
+    }
+    #panels .row {
+      min-height: 36px;
+      height: auto;
+    }
+    #detail {
+      height: 0;
+      flex: 1.3;
+    }
+    #fall {
+      height: 0;
+      flex: 1;
+    }
+    #cwPane {
+      min-width: 0;
+    }
+    #transcript {
+      overflow: auto;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      flex: 1;
+      margin: 0;
+      padding: 18px 22px;
+      color: #ffd782;
+      background: #0b121d;
+      font:
+        18px/1.65 ui-monospace,
+        monospace;
+    }
+    #transcript:focus {
+      outline: 1px solid #edbe62;
+      outline-offset: -1px;
+    }
+    #cw tr:hover,
+    #cw tr:focus-within {
+      background: #263c50;
+    }
+    #cw button {
+      border: 0;
+      background: none;
+      color: #8ccef7;
+      padding: 0;
+      min-height: 20px;
+      font: inherit;
+    }
+    #cw tr {
+      cursor: pointer;
+    }
+    #cw td:last-child {
+      width: 65%;
+    }
+    #cw tr.ended {
+      opacity: 0.62;
+    }
+    #markers {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    .marker {
+      position: absolute;
+      height: 100%;
+      width: 7px;
+      top: 0;
+      margin-left: -3.5px;
+      pointer-events: auto;
+      cursor: pointer;
+    }
+    .marker:before {
+      content: "";
+      display: block;
+      width: 1px;
+      background: #6bebb9;
+      height: 100%;
+      margin: auto;
+    }
+    .marker button {
+      position: absolute;
+      left: 3.5px;
+      top: var(--lane);
+      min-height: 20px;
+      padding: 1px 5px;
+      white-space: nowrap;
+      background: #102d2b;
+      color: #76f1c5;
+      border: 1px solid currentColor;
+      font:
+        12px ui-monospace,
+        monospace;
+      transform: translateX(var(--shift));
+    }
+    .marker.paused:before {
+      background: #8391a1;
+    }
+    .marker.paused button {
+      background: #1e2836;
+      color: #aebccc;
+    }
+    .marker button {
+      z-index: 1;
+    }
+    .marker.locked:before,
+    .marker:hover:before {
+      width: 2px;
+      background: #ffd278;
+    }
+    .marker.locked button,
+    .marker:hover button {
+      background: #392c1d;
+      color: #ffd278;
+    }
+    #focus {
+      gap: 3px;
+    }
+    #focus button {
+      padding: 5px 18px;
+      min-width: 72px;
+      font-weight: 600;
+    }
+    #focus .selected {
+      border-color: var(--a);
+      background: #21463f;
+      color: var(--a);
+      box-shadow: inset 0 -2px var(--a);
+    }
+    #focus button[data-mode="CW"].selected {
+      border-color: #82bbff;
+      color: #a8cfff;
+      background: #1a3450;
+      box-shadow: inset 0 -2px #82bbff;
+    }
+    #focus .away {
+      color: #ffca7c;
+    }
+    #detailCursor {
+      font:
+        12px ui-monospace,
+        monospace;
+    }
+    @media (max-width: 760px) {
+      #panels.digital {
+        grid-template-columns: 1fr;
+        grid-template-rows: 1fr 1fr;
+      }
+      #help {
+        display: none;
+      }
+      #focus button {
+        min-width: 50px;
+        padding: 4px 7px;
+      }
+      #cwInfo {
+        font-size: 11px;
+      }
     }
   </style>
   <header>
@@ -525,14 +726,25 @@
           <circle cx="13" cy="15" r="2" />
         </svg>
       </button>
-      <label class="right"
-        >Tuning
-        <select id="owner">
-          <option value="0">Driver locked</option>
-          <option value="1">SpyServer client</option>
-        </select></label
-      >
-      <button id="server" class="primary">▶ Start SpyServer</button>
+      <div class="right" role="group" id="spyGroup" aria-label="SpyServer">
+        <button id="server" class="primary">▶ Start SpyServer</button>
+        <button
+          id="owner"
+          value="0"
+          aria-pressed="true"
+          title="Toggle tuning control"
+        >
+          <svg
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
+            <path id="shackle" d="M6 9V6a4 4 0 0 1 8 0v3" />
+            <rect x="3" y="9" width="14" height="9" rx="2" /></svg
+          ><span id="ownerText">Locked</span>
+        </button>
+      </div>
     </div>
   </fieldset>
   <dialog id="prefs">
@@ -578,7 +790,8 @@
   <dialog id="connection">
     <h2>SpyServer connection</h2>
     <p>
-      Start SpyServer, then select SpyServer in SDR++ or Airspy (SPY Server) in SDR Console on this computer.
+      Start SpyServer, then select SpyServer in SDR++ or Airspy (SPY Server) in
+      SDR Console on this computer.
     </p>
     <p>
       <strong>Host</strong> 127.0.0.1 &nbsp; <strong>Port</strong> 5555 &nbsp;
@@ -586,7 +799,7 @@
     </p>
     <p>
       Connect one client and start reception. Match its center frequency to the
-      driver when locked. Select <strong>SpyServer client</strong> to give the
+      driver when locked. Click the lock beside Start SpyServer to give the
       connected app exclusive tuning control. Local tuning returns when it
       disconnects.
     </p>
@@ -606,11 +819,21 @@
     <div class="row">
       <h2>Spectrum</h2>
       <span class="muted" id="span">96 kHz</span
-      ><span class="right" id="cursor"></span>
+      ><span class="right" id="cursor"></span
+      ><label
+        >Scale
+        <select id="scale" aria-label="Spectrum scale">
+          <option value="-60">−60 to −155 dBFS</option>
+          <option value="-90">−90 to −155 dBFS</option>
+          <option value="-30">−30 to −155 dBFS</option>
+          <option value="0">0 to −155 dBFS</option>
+        </select></label
+      >
     </div>
     <div id="plot">
       <canvas id="scope"></canvas
       ><canvas id="water" width="960" height="104"></canvas>
+      <div id="markers"></div>
       <div id="notice" role="status">Looking for SimpSDR V7…</div>
     </div>
     <div class="row">
@@ -621,53 +844,62 @@
   </section>
   <div id="split" title="Drag to resize"></div>
   <div id="panels">
-    <section>
+    <section id="cwPane">
       <div class="row">
-        <h2>CW skimmer</h2>
-        <small class="right">Vail</small>
+        <h2 id="cwTitle">CW stations</h2>
+        <span id="cwInfo" class="muted"
+          >Select a line or station to follow its transcript</span
+        ><small class="right" id="count">Vail</small
+        ><button id="unlock" hidden>Unlock &nbsp; Esc</button>
       </div>
-      <div class="scroll">
+      <div class="scroll" id="stationList">
         <table>
           <thead>
             <tr>
-              <th>kHz</th>
+              <th>Frequency · kHz</th>
+              <th>Station</th>
               <th>dB</th>
               <th>WPM</th>
-              <th>Text</th>
+              <th>Latest text</th>
             </tr>
           </thead>
           <tbody id="cw"></tbody>
           <tfoot>
             <tr>
-              <th class="empty" colspan="4">Waiting for Morse signals</th>
+              <th class="empty" colspan="5">Waiting for Morse signals</th>
             </tr>
           </tfoot>
         </table>
       </div>
+      <pre
+        hidden
+        id="transcript"
+        tabindex="0"
+        aria-label="Selected CW transcript"
+      ></pre>
     </section>
-    <section>
+    <section id="detailPane" hidden>
       <div class="row">
-        <h2>Band activity</h2>
-        <select
-          class="right"
-          id="show"
-          style="padding: 3px 8px; font-size: 12px"
-          aria-label="Digital mode"
-        >
-          <option>All modes</option>
-          <option>FT8</option>
-          <option>FT4</option>
-          <option>WSPR</option>
-        </select>
+        <h2 id="detailTitle"></h2>
+        <span class="muted" id="dial"></span
+        ><span class="right" id="detailCursor"></span>
+      </div>
+      <canvas id="detail"></canvas
+      ><canvas id="fall" width="800" height="150"></canvas>
+    </section>
+    <section id="logPane" hidden>
+      <div class="row">
+        <h2 id="logTitle"></h2>
+        <span class="right muted" id="period"></span>
       </div>
       <div class="scroll">
         <table>
           <thead>
             <tr>
               <th>UTC</th>
-              <th>Mode</th>
               <th>dB</th>
               <th>DT</th>
+              <th>Hz</th>
               <th>kHz</th>
               <th>Message</th>
             </tr>
@@ -675,7 +907,7 @@
           <tbody id="digital"></tbody>
           <tfoot>
             <tr>
-              <th class="empty" colspan="6">Waiting for digital messages</th>
+              <th class="empty" colspan="6" id="waiting"></th>
             </tr>
           </tfoot>
         </table>
@@ -730,13 +962,8 @@
       const g = scope.getContext("2d");
       g.scale(d, d);
       g.font = "11px monospace";
-      const top = bins.length
-        ? Math.max(
-            -90,
-            Math.min(0, Math.ceil(Math.max(...bins) / 10) * 10 + 10),
-          )
-        : -70;
-      const y = (db) => 12 + ((top - db) * (H - 38)) / (top + 150);
+      const top = +$("scale").value;
+      const y = (db) => 12 + ((top - db) * (H - 38)) / (top + 155);
       for (let db = top; db >= -145; db -= top <= -70 ? 15 : 30) {
         g.fillStyle = "#1d2b3b";
         g.fillRect(0, y(db), W, 1);
@@ -756,19 +983,36 @@
           H - 6,
         );
       }
-      plan.slice(1).forEach((dial, i) => {
-        const x = W * (0.5 + (dial + 1500 - hz) / rate);
-        if (x < 0 || x > W) return;
-        g.fillStyle = "#77dec124";
-        g.fillRect(x - (1500 * W) / rate, 0, (3000 * W) / rate, H - 20);
-        g.textAlign = "center";
-        g.fillStyle = "#86e3cb";
-        g.fillText(
-          ["FT8", "FT4", "WSPR"][i],
-          Math.min(W - 18, x),
-          14 + 14 * (i % 2),
-        );
-      });
+      if (plan.length) {
+        const cwSpan = {
+          7042000: [7000000, 7040000],
+          14054000: [14000000, 14060000],
+          21054000: [21000000, 21060000],
+          28042000: [28000000, 28070000],
+        }[plan[0]];
+        const zones = [
+          cwSpan,
+          [plan[1], plan[1] + 3000],
+          [plan[2], plan[2] + 3000],
+          [plan[3] + 1400, plan[3] + 1600],
+        ];
+        zones.forEach(([low, high], i) => {
+          const left = Math.max(0, W * (0.5 + (low - hz) / rate)),
+            right = Math.min(W, W * (0.5 + (high - hz) / rate));
+          if (right <= left) return;
+          const color = ["#80b6ff", "#58e6bd", "#cf9afa", "#ffc774"][i];
+          g.fillStyle = color + "20";
+          g.fillRect(left, 0, Math.max(2, right - left), H - 20);
+          g.fillStyle = color;
+          g.fillRect(left, 0, Math.max(2, right - left), 2);
+          g.textAlign = "center";
+          g.fillText(
+            ["CW", "FT8", "FT4", "WSPR"][i],
+            Math.max(20, Math.min(W - 20, (left + right) / 2)),
+            i === 2 ? 28 : 14,
+          );
+        });
+      }
       if (!bins.length) return;
       g.beginPath();
       bins.forEach((b, i) =>
@@ -786,13 +1030,22 @@
     function fft(bins) {
       spectrum = bins;
       draw(bins);
-      w.drawImage(water, 0, 1);
-      const strip = w.createImageData(960, 1);
-      for (let i = 0; i < 960; i++) {
-        const v = Math.max(
-          0,
-          Math.min(1, (bins[Math.floor((i * bins.length) / 960)] + 126) / 38),
-        );
+      waterfall(water, bins, 126);
+    }
+    function waterfall(canvas, bins, floor) {
+      const ctx = canvas.getContext("2d"),
+        width = canvas.width;
+      ctx.drawImage(canvas, 0, 1);
+      const strip = ctx.createImageData(width, 1);
+      for (let i = 0; i < width; i++) {
+        let peak = -155;
+        for (
+          let j = Math.floor((i * bins.length) / width);
+          j < ((i + 1) * bins.length) / width;
+          j++
+        )
+          peak = Math.max(peak, bins[j]);
+        const v = Math.max(0, Math.min(1, (peak + floor) / 38));
         strip.data.set(
           [
             8 + 245 * Math.max(0, v * 2 - 1),
@@ -803,10 +1056,11 @@
           4 * i,
         );
       }
-      w.putImageData(strip, 0, 0);
+      ctx.putImageData(strip, 0, 0);
     }
     draw([]);
-    window.onresize = () => draw(spectrum);
+    window.onresize = () => layout();
+    $("scale").onchange = () => layout();
     $("plot").onpointermove = (e) => {
       if (!$("controls").disabled)
         $("cursor").textContent =
@@ -855,7 +1109,13 @@
         $(id).disabled = !ready;
       $("tuneMenu").disabled = !ready || remote;
       for (const b of $("focus").children)
-        b.disabled = remote || b.classList.contains("on");
+        b.disabled = remote && b.classList.contains("away");
+      const local = $("owner").value === "0";
+      $("owner").setAttribute("aria-pressed", String(local));
+      $("owner").title = local
+        ? "Driver locked. Click to allow client tuning"
+        : "Client tuning allowed. Click to lock to driver";
+      $("ownerText").textContent = local ? "Locked" : "Client";
       $("ownerLabel").textContent = remote ? "Client tuning" : "Driver tuning";
       $("server").classList.toggle("running", running);
       $("server").textContent = running
@@ -904,7 +1164,15 @@
     });
     document.addEventListener("keydown", (e) => {
       if (document.querySelector("dialog[open]")) return;
-      if (e.key === "Escape") menu(null);
+      if (e.key === "Escape") {
+        if (
+          !menus.some((b) => b.getAttribute("aria-expanded") === "true") &&
+          selected === "CW" &&
+          locked
+        )
+          lock(null);
+        menu(null);
+      }
       if (e.ctrlKey && e.key === ",") {
         e.preventDefault();
         $("settings").click();
@@ -952,7 +1220,8 @@
       send("pad/" + ($("pad").value === "0" ? 20 : 0));
     $("server").onclick = $("serverMenu").onclick = () =>
       send("server/" + Number(!running));
-    $("owner").onchange = () => send("control/" + $("owner").value);
+    $("owner").onclick = () =>
+      send("control/" + ($("owner").value === "0" ? 1 : 0));
     $("driverMenu").onclick = () => send("control/0");
     $("clientMenu").onclick = () => send("control/1");
     $("guide").onclick =
@@ -961,9 +1230,10 @@
         () => $("connection").showModal();
     $("aboutMenu").onclick = () => $("about").showModal();
     $("clearMenu").onclick = () => {
-      tracks.clear();
-      $("cw").replaceChildren();
+      if (locked) send("pin/0");
+      clearCW();
       $("digital").replaceChildren();
+      filterMessages();
     };
     $("skimToggle").onclick = $("skimMenu").onclick = () =>
       send("skim/" + Number(!decoding));
@@ -974,6 +1244,8 @@
       $("panelsMenu").textContent =
         ($("panels").hidden ? "" : "✓ ") + "Decoder panels";
       draw(spectrum);
+      renderDetail();
+      markers();
     }
     $("panelsMenu").onclick = () => {
       $("panels").hidden = !$("panels").hidden;
@@ -1002,6 +1274,8 @@
           Math.max(130, Math.min(h, innerHeight * 0.55)) + "px",
         );
         draw(spectrum);
+        renderDetail();
+        markers();
       }
     };
     controls();
@@ -1029,54 +1303,340 @@
       for (const f of fields) r.insertCell().textContent = f;
       return r;
     }
-    $("show").onchange = () => {
-      for (const r of $("digital").rows)
-        r.hidden =
-          $("show").selectedIndex > 0 &&
-          r.cells[1].textContent !== $("show").value;
+    const modes = ["CW", "FT8", "FT4", "WSPR"],
+      detailBins = new Map(),
+      histories = new Map();
+    let selected = "CW",
+      locked = null;
+    function modeDial(mode) {
+      return plan[modes.indexOf(mode)];
+    }
+    function renderDetail() {
+      if (selected === "CW" || $("detailPane").hidden) return;
+      const canvas = $("detail"),
+        bins = detailBins.get(selected) || [];
+      const W = canvas.clientWidth,
+        H = canvas.clientHeight,
+        d = devicePixelRatio || 1;
+      if (!W || !H) return;
+      canvas.width = W * d;
+      canvas.height = H * d;
+      const g = canvas.getContext("2d");
+      g.scale(d, d);
+      g.font = "11px monospace";
+      const wspr = selected === "WSPR",
+        top = +$("scale").value;
+      const y = (db) => 10 + ((top - db) * (H - 34)) / (top + 155);
+      for (let db = top; db >= -150; db -= H < 130 ? 30 : 20) {
+        g.fillStyle = "#233040";
+        g.fillRect(0, y(db), W, 1);
+        g.fillStyle = "#91a9bc";
+        g.fillText(db, 4, y(db) + 4);
+      }
+      const steps = wspr ? 4 : 6;
+      for (let i = 0; i <= steps; i++) {
+        const x = (W * i) / steps;
+        g.fillStyle = "#233040";
+        g.fillRect(x, 0, 1, H - 21);
+        g.fillStyle = "#aec2d5";
+        g.textAlign = i === 0 ? "left" : i === steps ? "right" : "center";
+        g.fillText(
+          (wspr ? 1400 + i * 50 : i * 500) + (i === steps ? " Hz" : ""),
+          x,
+          H - 5,
+        );
+      }
+      if (!bins.length) return;
+      g.beginPath();
+      bins.forEach((b, i) =>
+        g.lineTo((i * W) / (bins.length - 1), Math.max(0, y(b))),
+      );
+      g.strokeStyle = "#72dbff";
+      g.stroke();
+      g.lineTo(W, H - 23);
+      g.lineTo(0, H - 23);
+      g.fillStyle = "#4ca9df24";
+      g.fill();
+    }
+    function detail(mode, bins) {
+      detailBins.set(mode, bins);
+      if (!histories.has(mode)) {
+        const history = document.createElement("canvas");
+        history.width = 800;
+        history.height = 150;
+        histories.set(mode, history);
+      }
+      const history = histories.get(mode);
+      waterfall(history, bins, 138);
+      if (selected !== mode || $("panels").hidden) return;
+      renderDetail();
+      $("fall").getContext("2d").drawImage(history, 0, 0);
+    }
+    $("detailPane").onpointermove = (e) => {
+      const rect = $("detail").getBoundingClientRect();
+      const x = (e.clientX - rect.left) / rect.width;
+      const audio = Math.round(selected === "WSPR" ? 1400 + x * 200 : x * 3000);
+      $("detailCursor").textContent =
+        audio +
+        " Hz · " +
+        ((modeDial(selected) + audio) / 1e6).toFixed(6) +
+        " MHz";
     };
+    $("detailPane").onpointerleave = () => ($("detailCursor").textContent = "");
+    function filterMessages() {
+      let n = 0;
+      for (const r of $("digital").rows) {
+        r.hidden =
+          r.dataset.mode !== selected || +r.dataset.dial !== modeDial(selected);
+        if (!r.hidden) n++;
+      }
+      $("waiting").parentElement.parentElement.hidden = n > 0;
+      $("waiting").textContent = "Waiting for " + selected + " messages";
+    }
+    function view(mode) {
+      const changed = mode !== selected;
+      selected = mode;
+      const cw = mode === "CW";
+      $("panels").classList.toggle("digital", !cw);
+      $("cwPane").hidden = !cw;
+      $("detailPane").hidden = $("logPane").hidden = cw;
+      for (const b of $("focus").children) {
+        const current = b.dataset.mode === mode;
+        b.classList.toggle("selected", current);
+        b.setAttribute("aria-pressed", String(current));
+      }
+      if (changed) {
+        const ctx = $("fall").getContext("2d");
+        ctx.clearRect(0, 0, 800, 150);
+        if (histories.has(mode)) ctx.drawImage(histories.get(mode), 0, 0);
+      }
+      if (!cw) {
+        $("detailTitle").textContent = mode + " spectrum";
+        $("dial").textContent = (modeDial(mode) / 1e6).toFixed(4) + " MHz USB";
+        $("logTitle").textContent = mode + " activity";
+        $("period").textContent =
+          { FT8: "15 s", FT4: "7.5 s", WSPR: "120 s" }[mode] + " slots";
+        filterMessages();
+      } else follow();
+      layout();
+    }
+    function choose(mode) {
+      if (!active.includes(mode)) {
+        $("panels").hidden = false;
+        if (remote || mode === "CW") return;
+        let target = modeDial(mode) - 12000;
+        if (rate === 96000 && hz >= 24000000 && mode !== "FT8")
+          target = 28154000;
+        if (rate === 96000 && hz >= 19000000 && hz < 24000000)
+          target = 21114000;
+        selected = mode;
+        send("tune/" + target);
+        return;
+      }
+      $("panels").hidden = false;
+      view(mode);
+    }
+    function callsign(text) {
+      // These are candidate labels from Vail, not verified calls.
+      const matches = text
+        .toUpperCase()
+        .match(/\b[A-Z0-9]{1,3}\d[A-Z]{1,4}(?:\/[A-Z0-9]+)?\b/g);
+      return matches?.at(-1) || "";
+    }
+    function stationName(t) {
+      return t.call || (t.freq / 1000).toFixed(3) + " kHz";
+    }
+    function live(t) {
+      return !t.ended && Date.now() - t.last < 10000;
+    }
+    function markers() {
+      const host = $("markers");
+      if (selected !== "CW" || !decoding || !plan.length) {
+        host.replaceChildren();
+        return;
+      }
+      const stale = new Set(host.children);
+      const width = host.clientWidth;
+      const lanes = Array.from(
+        { length: Math.max(2, Math.floor((host.clientHeight - 50) / 24)) },
+        () => [],
+      );
+      const visible = [...tracks.values()].filter(
+        (t) => t !== locked && Date.now() - t.last < 18000,
+      );
+      visible.sort((a, b) => a.freq - b.freq);
+      if (locked) visible.unshift(locked);
+      for (const t of visible) {
+        const x = width * (0.5 + (t.freq - hz) / rate);
+        if (x < 0 || x > width) continue;
+        const name = stationName(t),
+          size = name.length * 7.4 + 14;
+        const left = Math.max(3, Math.min(width - size - 3, x - size / 2));
+        const lane = lanes.findIndex((spans) =>
+          spans.every(([a, b]) => left > b + 3 || left + size < a - 3),
+        );
+        const line = (t.line ??= document.createElement("div"));
+        stale.delete(line);
+        line.className =
+          "marker" +
+          (t === locked ? " locked" : "") +
+          (!live(t) ? " paused" : "");
+        line.style.left = x + "px";
+        line.onclick = () => lock(t);
+        line.title = name + " · " + t.freq + " Hz · " + t.wpm + " WPM";
+        if (lane >= 0) {
+          lanes[lane].push([left, left + size]);
+          const b = line.firstChild || document.createElement("button");
+          if (b.textContent !== name) b.textContent = name;
+          b.style.setProperty("--lane", 34 + lane * 24 + "px");
+          b.style.setProperty("--shift", left - x + "px");
+          if (!b.parentNode) line.append(b);
+        } else line.replaceChildren();
+        if (!line.parentNode) host.append(line);
+      }
+      for (const node of stale) node.remove();
+    }
+    function follow() {
+      $("stationList").hidden = !!locked;
+      $("transcript").hidden = $("unlock").hidden = !locked;
+      $("count").textContent = tracks.size + " tracks · Vail";
+      $("cwTitle").textContent = locked
+        ? (locked.confirmed ? "Locked · " : "Following · ") +
+          (locked.freq / 1000).toFixed(3) +
+          " kHz"
+        : "CW stations";
+      $("cwInfo").textContent = locked
+        ? [
+            locked.call,
+            locked.snr + " dB",
+            locked.wpm + " WPM",
+            !live(locked)
+              ? "Signal paused"
+              : document.activeElement === $("transcript")
+                ? "Reading snapshot"
+                : "Following",
+          ]
+            .filter(Boolean)
+            .join("  ·  ")
+        : "Select a line or station to follow its transcript";
+      const box = $("transcript");
+      if (
+        locked &&
+        document.activeElement !== box &&
+        box.textContent !== locked.text
+      ) {
+        box.textContent = locked.text;
+        box.scrollTop = box.scrollHeight;
+      }
+    }
+    function lock(t) {
+      send("pin/" + (t?.freq || 0));
+      locked = t;
+      $("panels").hidden = false;
+      $("transcript").blur();
+      $("transcript").textContent = "";
+      view("CW");
+      follow();
+      markers();
+    }
+    $("unlock").onclick = () => lock(null);
+    $("transcript").onfocus = follow;
+    $("transcript").onblur = () => setTimeout(follow, 0);
+    function clearCW() {
+      locked = null;
+      tracks.clear();
+      $("cw").replaceChildren();
+      $("markers").replaceChildren();
+      $("transcript").textContent = "";
+      follow();
+    }
     function decode(a) {
       const [mode, type, id] = a;
+      if (type === "PIN") {
+        if (locked && +id === locked.freq) {
+          locked.confirmed = true;
+          follow();
+        }
+        return;
+      }
       if (type === "END") {
-        tracks.delete(id);
+        const t = tracks.get(id);
+        if (t) {
+          t.ended = true;
+          t.row.classList.add("ended");
+          follow();
+          markers();
+        }
         return;
       }
       if (type === "TEXT") {
-        if (Math.abs(+a[3] - hz) < 40) return;
-        let r = tracks.get(id);
-        if (!r) {
-          r = row("cw", ["", "", "", ""]);
-          tracks.set(id, r);
+        const freq = +a[3];
+        if (Math.abs(freq - hz) < 40) return;
+        let t = tracks.get(id);
+        // Reacquired channels may have a new Vail ID. Keep the selected frequency.
+        if (
+          !t &&
+          locked &&
+          Math.abs(locked.freq - freq) <= 12 &&
+          !live(locked)
+        ) {
+          t = locked;
+          tracks.delete(t.id);
+          t.id = id;
+          tracks.set(id, t);
+          t.text += "\n";
         }
-        r.cells[0].textContent = (a[3] / 1000).toFixed(3);
-        r.cells[1].textContent = a[4];
-        r.cells[2].textContent = a[5];
-        r.cells[3].textContent = (
-          r.cells[3].textContent + a.slice(6).join("|")
-        ).slice(-100);
-        r.dataset.last = Date.now();
-        r.dataset.id = id;
+        if (!t) {
+          const r = row("cw", ["", "", "", "", ""]);
+          t = { id, row: r, text: "", freq, call: "" };
+          tracks.set(id, t);
+          r.onclick = () => lock(t);
+          const button = document.createElement("button");
+          r.cells[0].append(button);
+        }
+        if (t !== locked) t.freq = freq;
+        t.ended = false;
+        t.snr = a[4];
+        t.wpm = a[5];
+        t.last = Date.now();
+        t.text = (t.text + a.slice(6).join("|")).slice(-32768);
+        t.call = callsign(t.text.slice(-180)) || t.call;
+        const r = t.row;
+        r.classList.remove("ended");
+        r.cells[0].firstChild.textContent = (t.freq / 1000).toFixed(3);
+        r.cells[1].textContent = t.call || "—";
+        r.cells[2].textContent = t.snr;
+        r.cells[3].textContent = t.wpm;
+        r.cells[4].textContent = t.text.slice(-100);
+        follow();
+        markers();
       } else if (type === "MSG") {
-        row("digital", [
+        const dial = modeDial(mode);
+        const r = row("digital", [
           utc(),
-          mode,
           a[3],
           Number(a[4]).toFixed(2),
+          +id - dial,
           (id / 1000).toFixed(3),
           a.slice(5).join("|"),
         ]);
-        if ($("digital").rows.length > 300) $("digital").deleteRow(-1);
-        $("show").onchange();
+        r.dataset.mode = mode;
+        r.dataset.dial = dial;
+        if ($("digital").rows.length > 900) $("digital").deleteRow(-1);
+        filterMessages();
       }
     }
     setInterval(() => {
-      for (const r of [...$("cw").rows])
-        if (Date.now() - r.dataset.last > 45000) {
-          if (tracks.get(r.dataset.id) === r) tracks.delete(r.dataset.id);
-          r.remove();
+      for (const [id, t] of tracks)
+        if (t !== locked && Date.now() - t.last > 45000) {
+          tracks.delete(id);
+          t.row.remove();
         }
-    }, 3000);
+      follow();
+      markers();
+    }, 2000);
     function state(a) {
+      const wasOffline = $("controls").disabled;
       const live = ["live", "demo"].includes(a[0]);
       $("controls").disabled = !live;
       $("state").className = live ? "live" : "";
@@ -1088,13 +1648,17 @@
           ? "Bootloader"
           : "Scanning";
       $("focus").replaceChildren();
-      $("cw").replaceChildren();
-      tracks.clear();
+      clearCW();
+      detailBins.clear();
+      histories.clear();
+      $("fall").getContext("2d").clearRect(0, 0, 800, 150);
       w.clearRect(0, 0, 960, 104);
       spectrum = [];
       plan = [];
       if (a[0] !== "boot") $("boot").close();
       if (!live) {
+        $("panels").hidden = true;
+        layout();
         controls();
         $("prefs").close();
         $("bpf").textContent = "";
@@ -1118,7 +1682,7 @@
       active = a[5].trim().split(" ");
       const wasDecoding = decoding;
       decoding = !!a[5].trim();
-      if (wasDecoding !== decoding) {
+      if (wasOffline || wasDecoding !== decoding) {
         $("panels").hidden = !decoding;
         layout();
       }
@@ -1136,36 +1700,29 @@
       $("filter").value = a[4];
       for (const b of $("bands").children)
         b.classList.toggle("active", +b.dataset.hz === plan[0]);
-      let missing = false;
       if (decoding)
-        ["CW", "FT8", "FT4", "WSPR"].forEach((m, i) => {
+        modes.forEach((m, i) => {
           const b = document.createElement("button"),
             on = active.includes(m),
             bad = active.includes(m + "!");
+          b.dataset.mode = m;
           b.textContent = bad ? m + " failed" : on ? m : "Tune " + m;
-          b.className = on ? "on" : "warn";
+          b.className = on ? "" : "away";
           b.title = i ? plan[i] / 1000 + " kHz USB" : "Vail wideband CW";
-          let target = plan[i] - 12000;
-          if (rate === 96000 && hz > 24000000 && i >= 2) target = 28154000;
-          if (rate === 96000 && hz > 19000000 && hz < 24000000 && i > 0)
-            target = 21114000;
-          b.onclick = () => send("tune/" + (i ? target : plan[0]));
-          b.disabled = on;
+          b.onclick = () => choose(m);
           $("focus").append(b);
-          if (!on) missing = true;
         });
       controls();
       $("help").textContent = !decoding
         ? "Decoding stopped"
-        : missing
-          ? "Retune to change coverage"
-          : "All four modes in range";
-      draw([]);
+        : active.filter((m) => modes.includes(m)).length + " modes running";
+      view(active.includes(selected) ? selected : "CW");
     }
     const events = new EventSource("/events");
     events.onmessage = (e) => {
       const a = e.data.split("|");
       if (a[0] === "spy") spy(a);
+      else if (a[0] === "detail") detail(a[1], a[2].split(",").map(Number));
       else if (a[0] === "fft") fft(a[1].split(",").map(Number));
       else if (["wait", "boot", "live", "demo"].includes(a[0])) state(a);
       else decode(a);
