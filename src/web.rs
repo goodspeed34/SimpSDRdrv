@@ -1,4 +1,4 @@
-use super::{Action, parse};
+use super::{Action, cluster, parse};
 use std::{
     collections::VecDeque,
     io::{self, BufRead, BufReader, Read, Write},
@@ -12,6 +12,8 @@ use std::{
 pub struct Data {
     state: String,
     spy: String,
+    cluster: String,
+    spots: Option<SyncSender<cluster::Event>>,
     pll: String,
     history: VecDeque<String>,
     pin: Option<String>,
@@ -20,6 +22,23 @@ pub struct Data {
 #[derive(Clone)]
 pub struct Hub(pub Arc<Mutex<Data>>);
 impl Hub {
+    pub fn start_cluster(&self) {
+        let tx = cluster::start(self);
+        self.0.lock().unwrap().spots = Some(tx);
+    }
+    pub fn cluster_event(&self, event: cluster::Event) -> bool {
+        self.0
+            .lock()
+            .unwrap()
+            .spots
+            .as_ref()
+            .is_some_and(|tx| tx.try_send(event).is_ok())
+    }
+    pub fn cluster_status(&self, status: String) {
+        let mut d = self.0.lock().unwrap();
+        d.cluster = status.clone();
+        d.clients.retain(|c| c.try_send(status.clone()).is_ok());
+    }
     pub fn pll(&self, status: &str) {
         let mut d = self.0.lock().unwrap();
         if status != d.pll {
@@ -38,6 +57,9 @@ impl Hub {
     pub fn state(&self, s: String) {
         let mut d = self.0.lock().unwrap();
         if s != d.state {
+            if let Some(tx) = &d.spots {
+                let _ = tx.try_send(cluster::Event::Reset);
+            }
             d.history.clear();
             d.pin = None;
             d.state = s.clone();
@@ -48,6 +70,13 @@ impl Hub {
     // recent messages and selected station. Never retain spectrum frames.
     pub fn activity(&self, line: String) {
         let mut d = self.0.lock().unwrap();
+        if let Some(tx) = &d.spots {
+            let _ = tx.try_send(if line == "clear" {
+                cluster::Event::Clear
+            } else {
+                cluster::Event::Decode(line.clone())
+            });
+        }
         if line == "clear" {
             d.history.clear();
             d.pin = None;
@@ -73,7 +102,7 @@ impl Hub {
             .retain(|c| c.try_send(s.clone()).is_ok());
     }
 }
-fn route(headers: &str, host: &str, tx: &SyncSender<Action>) -> u16 {
+fn route(headers: &str, host: &str, tx: &SyncSender<Action>, hub: &Hub) -> u16 {
     let mut lines = headers.lines();
     let Some(first) = lines.next() else {
         return 400;
@@ -96,6 +125,19 @@ fn route(headers: &str, host: &str, tx: &SyncSender<Action>) -> u16 {
             if field("Origin") != Some(&format!("http://{host}")) || field("X-SimpSDR") != Some("1")
             {
                 return 403;
+            }
+            if let Some(value) = first
+                .strip_prefix("POST /cluster/")
+                .and_then(|s| s.strip_suffix(" HTTP/1.1"))
+            {
+                let Some(config) = cluster::Config::parse(value) else {
+                    return 400;
+                };
+                return if hub.cluster_event(cluster::Event::Configure(config)) {
+                    204
+                } else {
+                    503
+                };
             }
             let Some(cmd) = first
                 .strip_prefix("POST /")
@@ -132,7 +174,7 @@ fn handle(
     }
     let mut out = reader.into_inner().into_inner();
     let ok = "HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store\r\nX-Frame-Options: DENY\r\n";
-    match route(&headers, host, &tx) {
+    match route(&headers, host, &tx, &hub) {
         200 => write!(
             out,
             "{ok}Content-Type: text/html; charset=utf-8\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'\r\n\r\n{}",
@@ -153,6 +195,9 @@ fn handle(
             let history = {
                 let mut d = hub.0.lock().unwrap();
                 let mut initial = vec![d.state.clone(), format!("pll|{}", d.pll)];
+                if !d.cluster.is_empty() {
+                    initial.push(d.cluster.clone());
+                }
                 if !d.spy.is_empty() {
                     initial.push(d.spy.clone());
                 }
@@ -245,21 +290,63 @@ mod tests {
         assert!(hub.0.lock().unwrap().history.is_empty());
     }
     #[test]
+    fn cluster_forwarding_and_configuration() {
+        let hub = Hub(Arc::default());
+        let (tx, rx) = std::sync::mpsc::sync_channel(8);
+        let (spots, events) = std::sync::mpsc::sync_channel(8);
+        hub.0.lock().unwrap().spots = Some(spots);
+        let request = "POST /cluster/1/0/7301/W1AW HTTP/1.1\r\nHost: localhost\r\nOrigin: http://localhost\r\nX-SimpSDR: 1\r\n\r\n";
+        assert_eq!(route(request, "localhost", &tx, &hub), 204);
+        assert!(matches!(
+            events.try_recv(),
+            Ok(cluster::Event::Configure(_))
+        ));
+        assert!(rx.try_recv().is_err());
+        assert_eq!(
+            route(&request.replace("7301", "99999"), "localhost", &tx, &hub),
+            400
+        );
+        assert_eq!(
+            route(
+                &request.replace("http://localhost", "http://remote"),
+                "localhost",
+                &tx,
+                &hub
+            ),
+            403
+        );
+        let line = "FT8|MSG|7075123|-5|0.2|CQ K1ABC FN42|1700000010000|0";
+        hub.activity(line.into());
+        assert!(matches!(events.try_recv(),Ok(cluster::Event::Decode(s)) if s==line));
+        hub.state("live|14054000".into());
+        assert!(matches!(events.try_recv(), Ok(cluster::Event::Reset)));
+        hub.activity("clear".into());
+        assert!(matches!(events.try_recv(), Ok(cluster::Event::Clear)));
+    }
+
+    #[test]
     fn http() {
+        let hub = Hub(Arc::default());
         let (tx, rx) = std::sync::mpsc::sync_channel(2);
         let req = "POST /filter/40 HTTP/1.1\r\nHost: localhost\r\nOrigin: http://localhost\r\nX-SimpSDR: 1\r\n\r\n";
-        assert_eq!(route(req, "localhost", &tx), 204);
+        assert_eq!(route(req, "localhost", &tx, &hub), 204);
         assert_eq!(rx.recv().unwrap(), Action::Filter(40));
         assert_eq!(
             route(
                 &req.replace("http://localhost", "http://elsewhere"),
                 "localhost",
-                &tx
+                &tx,
+                &hub
             ),
             403
         );
         assert_eq!(
-            route("GET /events HTTP/1.1\r\nHost: localhost", "localhost", &tx),
+            route(
+                "GET /events HTTP/1.1\r\nHost: localhost",
+                "localhost",
+                &tx,
+                &hub
+            ),
             201
         );
     }

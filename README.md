@@ -12,6 +12,15 @@ Click **Start SpyServer** in the toolbar. On the same computer, choose **SpyServ
 
 The server implements SpyServer 2.0 I/Q streaming at the V7 capture rate in UInt8, Int16, Int24 or Float32. It has no server-side decimation or FFT stream. SDR++ 1.3.2 was tested on Linux with live V7 I/Q. SDR Console has not been tested.
 
+## Connect a logger to the DX cluster
+
+SimpSDRdrv starts a read-only Telnet DX cluster at **127.0.0.1:7300**. Add that host and port to your logger, connect and enter your callsign at the prompt. No password is needed. Live spots start immediately. Click **DX Cluster** in the status bar to see the endpoint, connection count, spot count and latest spot.
+
+- The driver combines CW from background Vail and the open Morse Skimmer window with FT8, FT4 and WSPR. It feeds all connected clients regardless of the selected display or CQ filter. Digital spots identify the transmitting call in directed exchanges and use the UTC slot time. Reports without a recognizable sender are skipped. CW calls are estimates. Repeats within 20 Hz and 10 seconds are combined unless a new CQ is detected.
+- **DX Cluster → Connection and settings** changes the spotter ID (default `SIMPSDR`) and TCP port for the session. Changing port or network scope disconnects clients. For a logger on a trusted LAN, enable **Allow connections from other computers** and connect using the receiver computer's IPv4 address. This opens an unencrypted, unauthenticated feed on all IPv4 interfaces. No spot upload, public upstream connection, or remote tuning is enabled.
+- Up to 16 clients may log in. `SH/DX 20` returns the 20 newest spots from a 500-spot history. `SET/NODX` pauses live delivery for that client, `SET/DX` resumes it and `BYE` disconnects. Retuning or stopping the listener keeps history. **Skimmer → Clear activity** clears it.
+- Keep Morse Skimmer's independent CW-only Telnet server off or assign it a different port. The driver feed works with both decoder windows closed.
+
 ## Using the receiver
 
 The main spectrum uses a fixed vertical scale. Select **Scale** to change the upper limit. The blue shading marks the nominal CW range. Green, violet and amber mark FT8, FT4 and WSPR. Point to a trace to read the frequency.

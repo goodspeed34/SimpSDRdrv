@@ -1,4 +1,5 @@
 mod boot;
+mod cluster;
 mod device;
 mod native;
 mod pll;
@@ -115,7 +116,7 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
                 .map_or_else(|| rx.try_recv(), Ok);
             match action {
                 Ok(Action::Pin(hz)) if hz == 0 || hz.abs_diff(prefs.hz) < rate / 2 => skim.pin = hz,
-                Ok(Action::Morse) if prefs.skim => morse.open(),
+                Ok(Action::Morse) if prefs.skim => morse.open(hub.clone()),
                 Ok(Action::Clear) => {
                     morse.clear();
                     skim.pin = 0;
@@ -173,6 +174,7 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
             // An overloaded decoder must not tear down the USB stream or SpyServer.
             if let Err(err) = skim.process(&iq) {
                 eprintln!("{err}");
+                hub.cluster_event(cluster::Event::Reset);
                 skim = Skim::new(prefs.hz, rate, prefs.skim);
                 tick = 0;
                 next = Instant::now();
@@ -295,6 +297,7 @@ fn main() -> std::io::Result<()> {
     native::dispatch();
     let (tx, rx) = mpsc::sync_channel(8);
     let hub = Hub(Arc::new(Mutex::new(Default::default())));
+    hub.start_cluster();
     let demo = std::env::args().any(|x| x == "--demo");
     let worker = hub.clone();
     thread::spawn(move || run(worker, rx, demo));

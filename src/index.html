@@ -354,15 +354,32 @@
       flex: 1;
     }
     #state.live,
+    #clusterStatus.running,
     #endpoint.running {
       color: var(--a);
     }
+    #clusterStatus,
     #endpoint {
       min-height: 0;
       background: none;
       padding: 0;
       border: none;
       color: var(--muted);
+    }
+    #clusterDialog {
+      overflow: auto;
+      width: min(520px, 95vw);
+    }
+    #clusterDialog input[type="checkbox"] {
+      width: auto;
+    }
+    #clusterLast {
+      font: 13px/1.5 monospace;
+      overflow-wrap: anywhere;
+      color: var(--a);
+    }
+    #clusterError {
+      color: #ffbd79;
     }
     footer {
       border-top: 1px solid var(--edge);
@@ -838,6 +855,13 @@
         </div>
       </div>
       <div>
+        <button>DX Cluster</button>
+        <div class="menu">
+          <button id="clusterToggle">Start cluster</button>
+          <button id="clusterMenu">Connection and settings…</button>
+        </div>
+      </div>
+      <div>
         <button>Skimmer</button>
         <div class="menu">
           <button id="skimMenu">Stop decoding</button
@@ -944,6 +968,52 @@
       signals. Changes apply immediately.
     </p>
     <form method="dialog"><button>Close</button></form>
+  </dialog>
+  <dialog id="clusterDialog">
+    <h2>DX Cluster</h2>
+    <p id="clusterAddress"></p>
+    <p class="muted">
+      Connect your logger by Telnet and enter your callsign. CW, FT8, FT4 and
+      WSPR spots stream automatically. Type SH/DX 20 for recent spots.
+    </p>
+    <form id="clusterForm">
+      <label
+        >Spotter callsign
+        <input
+          id="clusterCall"
+          required
+          pattern="[a-zA-Z0-9]{1,9}"
+          maxlength="9"
+          value="SIMPSDR"
+      /></label>
+      <label
+        >TCP port
+        <input
+          id="clusterPort"
+          type="number"
+          min="1024"
+          max="65535"
+          required
+          value="7300"
+      /></label>
+      <label
+        >Allow connections from other computers
+        <input type="checkbox" id="clusterLan"
+      /></label>
+      <p class="muted" id="clusterWarning" hidden>
+        Listens on all IPv4 interfaces without a password. Use only on a trusted
+        network. Clients can read spots but cannot tune the receiver.
+      </p>
+      <p id="clusterError" role="alert"></p>
+      <p id="clusterLast"></p>
+      <div class="row">
+        <button class="primary" type="submit" id="clusterApply">
+          Start cluster
+        </button>
+        <button type="button" id="clusterStop">Stop cluster</button>
+        <button type="button" class="right" id="clusterClose">Close</button>
+      </div>
+    </form>
   </dialog>
   <dialog id="connection">
     <h2>SpyServer connection</h2>
@@ -1095,7 +1165,8 @@
     <span id="state">Scanning</span><span>SimpSDR V7</span
     ><span id="pll" hidden></span><span id="ownerLabel">Driver tuning</span
     ><span id="bpf"></span
-    ><button class="right" id="endpoint">SpyServer · Stopped</button>
+    ><button class="right" id="clusterStatus">DX Cluster · Starting</button
+    ><button id="endpoint">SpyServer · Stopped</button>
   </footer>
   <dialog id="boot">
     <h2>Install SimpSDR V7 firmware?</h2>
@@ -1349,6 +1420,57 @@
         ? "Stop decoding"
         : "Start decoding";
     }
+    let dx = ["cluster", "0", "0", "7300", "SIMPSDR", "0", "0", "", ""];
+    function cluster(a) {
+      dx = a;
+      const on = a[1] === "1";
+      const address =
+        (a[2] === "1" ? "All IPv4 interfaces" : "127.0.0.1") + ":" + a[3];
+      const summary = on
+        ? a[5] + " connected · " + a[6] + " spots"
+        : a[7]
+          ? "Port unavailable"
+          : "Stopped";
+      $("clusterStatus").textContent = "DX Cluster · " + summary;
+      $("clusterStatus").title = on ? address : a[7];
+      $("clusterStatus").classList.toggle("running", on);
+      $("clusterAddress").textContent = (on ? address + " · " : "") + summary;
+      $("clusterToggle").textContent = on ? "Stop cluster" : "Start cluster";
+      $("clusterApply").textContent = on ? "Apply settings" : "Start cluster";
+      $("clusterStop").hidden = !on;
+      $("clusterError").textContent = a[7];
+      $("clusterLast").textContent = a[8];
+    }
+    function configureCluster(on, lan, port, call) {
+      send(
+        ["cluster", Number(on), Number(lan), port, call.toUpperCase()].join(
+          "/",
+        ),
+      );
+    }
+    $("clusterToggle").onclick = () =>
+      configureCluster(dx[1] !== "1", dx[2] === "1", dx[3], dx[4]);
+    $("clusterStop").onclick = () =>
+      configureCluster(false, dx[2] === "1", dx[3], dx[4]);
+    $("clusterClose").onclick = () => $("clusterDialog").close();
+    $("clusterLan").onchange = () =>
+      ($("clusterWarning").hidden = !$("clusterLan").checked);
+    $("clusterMenu").onclick = $("clusterStatus").onclick = () => {
+      $("clusterCall").value = dx[4];
+      $("clusterPort").value = dx[3];
+      $("clusterLan").checked = dx[2] === "1";
+      $("clusterLan").onchange();
+      $("clusterDialog").showModal();
+    };
+    $("clusterForm").onsubmit = (e) => {
+      e.preventDefault();
+      configureCluster(
+        true,
+        $("clusterLan").checked,
+        $("clusterPort").value,
+        $("clusterCall").value,
+      );
+    };
     function spy(a) {
       running = a[1] !== "Stopped";
       peer = ["Streaming", "Connected"].includes(a[1]);
@@ -1968,7 +2090,8 @@
         $("pll").hidden = !a[1];
         $("pll").textContent = "PLL " + a[1].toLowerCase();
         $("pll").className = a[1] === "Locked" ? "" : "warn";
-      } else if (a[0] === "spy") spy(a);
+      } else if (a[0] === "cluster") cluster(a);
+      else if (a[0] === "spy") spy(a);
       else if (a[0] === "detail") {
         if (decoderWindow) detail(a[1], a[2].split(",").map(Number));
       } else if (a[0] === "fft") {

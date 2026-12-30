@@ -58,7 +58,7 @@ pub struct MorseWindow {
     tunes: Option<mpsc::Receiver<u32>>,
 }
 impl MorseWindow {
-    pub fn open(&mut self) {
+    pub fn open(&mut self, hub: crate::web::Hub) {
         self.activation = self.activation.wrapping_add(1);
         if self.pipe.is_some() {
             return;
@@ -78,6 +78,10 @@ impl MorseWindow {
                 let output = child.stdout.take().unwrap();
                 thread::spawn(move || {
                     for line in BufReader::new(output).lines().map_while(Result::ok) {
+                        if line.starts_with("CW|SPOT|") {
+                            hub.cluster_event(crate::cluster::Event::Decode(line));
+                            continue;
+                        }
                         if let Some(crate::Action::Tune(hz)) =
                             line.strip_prefix("V7/").and_then(crate::parse)
                         {

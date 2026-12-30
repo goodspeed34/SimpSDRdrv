@@ -1756,6 +1756,12 @@ private:
                 const bool newDecode = change == SeenCall::Change::Decode;
                 if (change != SeenCall::Change::None)
                     network_.spot(call, hz, spotSnr, channel.wpm, entry->cq, entry->de);
+                if (v7_.attached && change != SeenCall::Change::None && hz > 0) {
+                    std::printf("CW|SPOT|%s|%lld|%d|%d|%s\n", call.c_str(),
+                                static_cast<long long>(hz), spotSnr, channel.wpm,
+                                entry->cq ? "CQ" : entry->de ? "DE" : "");
+                    std::fflush(stdout);
+                }
                 const bool upgraded = settings_.calls.contextualCq && change == SeenCall::Change::CqUpgrade;
                 if (spots.tciSpots && (newDecode || upgraded) && (!spots.cqOnly || entry->cq)) {
                     if (receiverTci) receiverTci->sendSpot(call, hz, spotSnr, channel.wpm, entry->cq, entry->de);

@@ -1,0 +1,328 @@
+// A single bounded event queue isolates all Telnet work from audio capture.
+mod client;
+mod spots;
+use crate::web::Hub;
+use client::Client;
+use spots::Extractor;
+use std::{
+    collections::VecDeque,
+    net::TcpListener,
+    sync::mpsc::{self, SyncSender},
+    thread,
+    time::{Duration, Instant},
+};
+
+pub enum Event {
+    Decode(String),
+    Reset,
+    Clear,
+    Configure(Config),
+}
+#[derive(Clone)]
+pub struct Config {
+    enabled: bool,
+    lan: bool,
+    port: u16,
+    identity: String,
+}
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            lan: false,
+            port: 7300,
+            identity: "SIMPSDR".into(),
+        }
+    }
+}
+impl Config {
+    pub fn parse(value: &str) -> Option<Self> {
+        let mut fields = value.split('/');
+        let enabled = match fields.next()? {
+            "1" => true,
+            "0" => false,
+            _ => return None,
+        };
+        let lan = match fields.next()? {
+            "1" => true,
+            "0" => false,
+            _ => return None,
+        };
+        let port = fields.next()?.parse::<u16>().ok()?;
+        let identity = fields.next()?.to_ascii_uppercase();
+        if fields.next().is_some()
+            || port < 1024
+            || identity.len() > 9
+            || identity.is_empty()
+            || !identity.bytes().all(|c| c.is_ascii_alphanumeric())
+        {
+            return None;
+        }
+        Some(Self {
+            enabled,
+            lan,
+            port,
+            identity,
+        })
+    }
+}
+#[derive(Default)]
+struct Server {
+    config: Config,
+    listener: Option<TcpListener>,
+    clients: Vec<Client>,
+    history: VecDeque<String>,
+    extractor: Extractor,
+    recent: VecDeque<(Instant, String, u32, bool)>,
+    total: u64,
+    last: String,
+    error: String,
+}
+impl Server {
+    fn configure(&mut self, next: Config) {
+        self.error.clear();
+        if !next.enabled {
+            self.listener = None;
+            self.clients.clear();
+        } else if self.listener.is_none()
+            || next.port != self.config.port
+            || next.lan != self.config.lan
+        {
+            let addr = if next.lan { "0.0.0.0" } else { "127.0.0.1" };
+            // Changing between loopback and all interfaces on the same port
+            // requires releasing the old binding before opening the new one.
+            if next.port == self.config.port {
+                self.listener = None;
+            }
+            match TcpListener::bind((addr, next.port)).and_then(|s| {
+                s.set_nonblocking(true)?;
+                Ok(s)
+            }) {
+                Ok(listener) => self.listener = Some(listener),
+                Err(_) => {
+                    self.error = format!(
+                        "Cannot listen on {addr}:{}. Choose another port.",
+                        next.port
+                    );
+                    if self.listener.is_some() {
+                        return;
+                    }
+                }
+            }
+            self.clients.clear();
+        }
+        self.config = next;
+    }
+    fn event(&mut self, event: Event) {
+        match event {
+            Event::Configure(config) => self.configure(config),
+            Event::Reset => self.extractor = Extractor::default(),
+            Event::Clear => {
+                self.history.clear();
+                self.recent.clear();
+                self.extractor = Extractor::default();
+                self.total = 0;
+                self.last.clear();
+            }
+            Event::Decode(line) => {
+                for spot in self.extractor.decode(&line) {
+                    if spot.hz == 0 {
+                        continue;
+                    }
+                    if line.starts_with("CW|") {
+                        // The native window and background Vail worker can
+                        // report the same RF signal at slightly different pitches.
+                        let cq = spot.comment.ends_with(" CQ");
+                        let now = Instant::now();
+                        while self
+                            .recent
+                            .front()
+                            .is_some_and(|r| now.duration_since(r.0) >= Duration::from_secs(10))
+                        {
+                            self.recent.pop_front();
+                        }
+                        if self.recent.iter().any(|r| {
+                            r.1 == spot.call && r.2.abs_diff(spot.hz) <= 20 && (r.3 || !cq)
+                        }) {
+                            continue;
+                        }
+                        if self.recent.len() >= 2048 {
+                            self.recent.pop_front();
+                        }
+                        self.recent.push_back((now, spot.call.clone(), spot.hz, cq));
+                    }
+                    let text = spot.format(&self.config.identity);
+                    self.last = text.trim_end().to_owned();
+                    self.total += 1;
+                    for client in &mut self.clients {
+                        if client.active && client.live {
+                            client.queue(&text);
+                        }
+                    }
+                    if self.history.len() == 500 {
+                        self.history.pop_front();
+                    }
+                    self.history.push_back(text);
+                }
+            }
+        }
+    }
+    fn pump(&mut self) {
+        if let Some(s) = &self.listener
+            && let Ok((socket, _)) = s.accept()
+            && self.clients.len() < 16
+            && socket.set_nonblocking(true).is_ok()
+        {
+            self.clients.push(Client::new(socket));
+        }
+        self.clients.retain_mut(|c| c.pump(&self.history));
+    }
+    fn status(&self) -> String {
+        format!(
+            "cluster|{}|{}|{}|{}|{}|{}|{}|{}",
+            self.listener.is_some() as u8,
+            self.config.lan as u8,
+            self.config.port,
+            self.config.identity,
+            self.clients.iter().filter(|c| c.active).count(),
+            self.total,
+            self.error,
+            self.last
+        )
+    }
+}
+
+pub fn start(hub: &Hub) -> SyncSender<Event> {
+    let (tx, rx) = mpsc::sync_channel(4096);
+    let weak = std::sync::Arc::downgrade(&hub.0);
+    thread::spawn(move || {
+        let mut server = Server::default();
+        server.configure(Config::default());
+        let mut previous = String::new();
+        loop {
+            server.pump();
+            let status = server.status();
+            if status != previous {
+                let Some(hub) = weak.upgrade() else { break };
+                Hub(hub).cluster_status(status.clone());
+                previous = status;
+            }
+            match rx.recv_timeout(Duration::from_millis(25)) {
+                Ok(event) => {
+                    server.event(event);
+                    for item in rx.try_iter().take(255) {
+                        server.event(item);
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(_) => break,
+            }
+        }
+    });
+    tx
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        io::{BufRead, BufReader, Read, Write},
+        net::TcpStream,
+    };
+
+    fn receive(reader: &mut BufReader<TcpStream>) -> String {
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        line
+    }
+
+    #[test]
+    fn transmitters_and_fragments() {
+        let mut server = Server::default();
+        for line in [
+            "CW|TEXT|7|7005100|12|24|CQ CQ DE K1",
+            "CW|TEXT|8|7012100|15|20|W9",
+            "CW|TEXT|7|7005100|12|24|ABC K1ABC FN42",
+            "CW|SPOT|K1ABC|7005108|14|24|CQ",
+            "CW|TEXT|8|7012100|15|20|XYZ",
+            "CW|END|8",
+            "CW|END|7",
+            "FT8|MSG|7075197|-3.1|0.8|CQ DX F5RXL IN94|1700000010000|0",
+            "FT4|MSG|7048016|-5.3|0.3|K1ABC AD9DU R-12|1700000027500|0",
+            "WSPR|MSG|7040064|-22|0.1|K2GP BL11 30|1700000040000|2",
+            "FT4|MSG|7048016|-5.3|0.3|K1ABC <...> RR73|1700000027500|0",
+            "FT8|MSG|7075000|5|0.0|CQ IN94 FN42|0|0",
+        ] {
+            server.event(Event::Decode(line.into()));
+        }
+        let calls: Vec<_> = server.history.iter().map(|s| s[26..38].trim()).collect();
+        assert_eq!(calls, ["K1ABC", "W9XYZ", "F5RXL", "AD9DU", "K2GP"]);
+        assert!(server.history[0].contains("CW 12 dB 24 WPM CQ"));
+        assert!(server.history[2].ends_with("2213Z\r\n"));
+        assert!(server.history[3].contains("7048.0  AD9DU"));
+        assert!(server.history[4].contains("WSPR -22 dB"));
+        server.event(Event::Clear);
+        assert!(server.history.is_empty());
+    }
+
+    #[test]
+    fn telnet_clients_and_history() {
+        let mut server = Server::default();
+        server.configure(Config {
+            port: 0,
+            ..Config::default()
+        });
+        let addr = server.listener.as_ref().unwrap().local_addr().unwrap();
+        let mut clients = Vec::new();
+        for name in ["N0CALL", "W1AW"] {
+            let socket = TcpStream::connect(addr).unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            socket.set_nodelay(true).unwrap();
+            let mut client = BufReader::new(socket);
+            server.pump();
+            let mut greeting = vec![];
+            client.read_until(b':', &mut greeting).unwrap();
+            assert!(greeting.ends_with(b"callsign:"));
+            client.get_mut().write_all(&[255, 251, 1]).unwrap();
+            write!(client.get_mut(), "{name}\r\n").unwrap();
+            for _ in 0..4 {
+                server.pump();
+                thread::sleep(Duration::from_millis(5));
+            }
+            let mut ack = [0; 6];
+            client.read_exact(&mut ack).unwrap();
+            assert_eq!(ack, [32, 255, 254, 1, 13, 10]);
+            assert!(receive(&mut client).starts_with(name));
+            assert!(receive(&mut client).contains('>'));
+            clients.push(client);
+        }
+        server.event(Event::Decode(
+            "FT8|MSG|7075123|-3|0|CQ K1ABC FN42|1700000010000|0".into(),
+        ));
+        server.pump();
+        for client in &mut clients {
+            assert!(receive(client).starts_with("DX de SIMPSDR-#:  7075.1  K1ABC"));
+        }
+        clients[0].get_mut().write_all(b"SET/NODX\r\n").unwrap();
+        server.pump();
+        assert!(receive(&mut clients[0]).contains("disabled"));
+        receive(&mut clients[0]);
+        server.event(Event::Decode(
+            "WSPR|MSG|7040064|-22|0|K2GP BL11 30|1700000040000|2".into(),
+        ));
+        server.pump();
+        assert!(receive(&mut clients[1]).contains("K2GP"));
+        clients[0].get_mut().write_all(b"SH/DX 1\r\n").unwrap();
+        server.pump();
+        assert!(receive(&mut clients[0]).contains("K2GP"));
+        assert!(receive(&mut clients[0]).contains('>'));
+        server.configure(Config {
+            enabled: false,
+            ..Config::default()
+        });
+        assert!(server.clients.is_empty());
+        assert!(TcpStream::connect(addr).is_err());
+    }
+}
