@@ -1,6 +1,6 @@
 # SimpSDR V7 Skimmer
 
-Connect one V7 and launch **simpsdr**. The app opens a local WebView, tunes 40 m, bypasses the attenuator and starts receiving. It retries automatically after disconnection. Close other SDR programs first. Keep the PC clock synchronized for digital decoding.
+Connect one V7 and launch **SimpSDRdrv** (SimpSDRdrv.exe on Windows). The app opens a local WebView, tunes 40 m, bypasses the attenuator and starts receiving. It retries automatically after disconnection. Close other SDR programs first. Keep the PC clock synchronized for digital decoding.
 
 ## Using the receiver
 
@@ -31,10 +31,10 @@ Use a recent stable Rust toolchain, a GNU-compatible C compiler with pthreads, P
 
 ```sh
 cargo build --release
-./target/release/simpsdr
+./target/release/SimpSDRdrv
 ```
 
-Keep morsedec, ft8dec, ft4dec and wsprdec beside simpsdr. Cargo builds the four native helpers during a native build. Use the build directory directly. The optional window launcher is embedded in the Rust binary. Browser mode needs no Python. Use --browser to open the browser, --headless to print the loopback URL, or --demo to run a synthetic +12.5 kHz signal without touching any USB device. Stop the browser or headless server with Ctrl+C in its terminal.
+Keep morsedec, ft8dec, ft4dec and wsprdec beside SimpSDRdrv. Cargo builds the four native helpers during a native build. Use the build directory directly. The optional window launcher is embedded in the Rust binary. Browser mode needs no Python. Use --browser to open the browser, --headless to print the loopback URL, or --demo to run a synthetic +12.5 kHz signal without touching any USB device. Stop the browser or headless server with Ctrl+C in its terminal.
 
 Linux tries the V7 USB serial port first, then HID. The account needs access to the serial port or hidraw and the stereo input. On macOS and Windows the control path uses HID. Grant microphone access for the V7 input. For macOS use a native compiler with the libraries on the header and link search paths. For Windows use a native MinGW-w64 GNU Rust environment with pthreads and matching libraries. Only Linux has been tested on hardware. The computer must expose a stereo input containing SimpSDR v7 in its name.
 
