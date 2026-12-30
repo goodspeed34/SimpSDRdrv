@@ -1,0 +1,244 @@
+mod boot;
+mod device;
+mod skim;
+mod web;
+use device::{Audio, Radio, Result};
+use skim::{BANDS, Skim, band};
+use std::{
+    sync::{
+        Arc, Mutex,
+        mpsc::{self, Receiver},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+use web::Hub;
+#[derive(Debug, PartialEq)]
+enum Action {
+    Tune(u32),
+    Pad(u32),
+    Filter(u32),
+    Flash(u64),
+    Correction(i32),
+}
+fn parse(s: &str) -> Option<Action> {
+    let (key, val) = s.split_once('/')?;
+    if key == "flash" {
+        return Some(Action::Flash(val.parse().ok()?));
+    }
+    if key == "ppm" {
+        let tenth = val.parse::<i32>().ok()?;
+        return (-2000..=2000)
+            .contains(&tenth)
+            .then_some(Action::Correction(tenth));
+    }
+    let n = val.parse::<u32>().ok()?;
+    match key {
+        "tune" if (4762000..=90000000).contains(&n) && n.is_multiple_of(100) => {
+            Some(Action::Tune(n))
+        }
+        "pad" if matches!(n, 0 | 20) => Some(Action::Pad(n)),
+        "filter" if matches!(n, 0 | 40 | 20 | 15 | 10) => Some(Action::Filter(n)),
+        _ => None,
+    }
+}
+struct Settings {
+    hz: u32,
+    pad: u32,
+    filter: u32,
+    tenth_ppm: i32,
+}
+fn check(s: &str, hz: u32) -> Result<u32> {
+    let field = |prefix: &str| s.split_whitespace().find_map(|x| x.strip_prefix(prefix));
+    if field("LO=").and_then(|n| n.parse().ok()) != Some(hz)
+        || field("MS=0x")
+            .and_then(|n| u8::from_str_radix(n, 16).ok())
+            .is_none_or(|x| x & 0xa8 != 0)
+    {
+        return Err("Oscillator did not lock. Check V7 power.");
+    }
+    match field("RATE=") {
+        Some("96000") => Ok(96000),
+        Some("48000") => Ok(48000),
+        _ => Err("Unsupported V7 sample rate."),
+    }
+}
+fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Action>) -> Result<()> {
+    loop {
+        let lo = (prefs.hz as f64 / (1. + prefs.tenth_ppm as f64 / 1e7))
+            .round()
+            .clamp(4761905., 90000000.) as u32;
+        let rate = if let Some(r) = &r {
+            r.ask(&format!("lo {lo}"))?;
+            if prefs.filter != 0 {
+                r.ask(&format!("bpf {}", prefs.filter))?;
+            }
+            let switches = r.ask(&format!("att {}", prefs.pad))?;
+            let filter = if prefs.filter == 0 {
+                [40, 20, 15, 10][band(lo)]
+            } else {
+                prefs.filter
+            };
+            if switches != format!("OK BPF={filter}m ATT={}", prefs.pad) {
+                return Err("Filter or attenuator did not respond.");
+            }
+            check(&r.ask("radio")?, lo)?
+        } else {
+            96000
+        };
+        let mut skim = Skim::new(prefs.hz, rate);
+        let mut audio = if r.is_some() {
+            Some(Audio::open(rate)?)
+        } else {
+            None
+        };
+        let mut iq = vec![0.; rate as usize / 50];
+        let mut tick = 0u64;
+        let mut next = Instant::now();
+        loop {
+            match rx.try_recv() {
+                Ok(Action::Tune(hz)) => {
+                    prefs.hz = hz;
+                    prefs.filter = 0;
+                    break;
+                }
+                Ok(Action::Correction(n)) => {
+                    prefs.tenth_ppm = n;
+                    break;
+                }
+                Ok(Action::Pad(n)) => {
+                    prefs.pad = n;
+                    break;
+                }
+                Ok(Action::Filter(n)) => {
+                    prefs.filter = n;
+                    break;
+                }
+                _ => {}
+            }
+            if let Some(audio) = &mut audio {
+                audio.read(&mut iq)?
+            } else {
+                for (i, p) in iq.chunks_exact_mut(2).enumerate() {
+                    let t = (tick as f64 * 0.01 + i as f64 / rate as f64) * std::f64::consts::TAU;
+                    let x = t * 12500.;
+                    p[0] = (0.001 * x.cos()) as f32;
+                    p[1] = (0.001 * x.sin()) as f32;
+                }
+                next += Duration::from_millis(10);
+                thread::sleep(next.saturating_duration_since(Instant::now()));
+            }
+            skim.process(&iq)?;
+            tick += 1;
+            if tick == 1 {
+                let mode = if r.is_some() { "live" } else { "demo" };
+                hub.state(format!(
+                    "{mode}|{}|{rate}|{}|{}|{}|{}|{}",
+                    prefs.hz,
+                    prefs.pad,
+                    prefs.filter,
+                    skim.modes,
+                    BANDS[band(prefs.hz)]
+                        .iter()
+                        .map(u32::to_string)
+                        .collect::<Vec<_>>()
+                        .join(","),
+                    prefs.tenth_ppm
+                ));
+            }
+            for line in skim.lines() {
+                hub.send(line);
+            }
+            if tick.is_multiple_of(6) {
+                hub.send(format!("fft|{}", skim.spectrum()));
+            }
+            if tick.is_multiple_of(200)
+                && let Some(r) = &r
+            {
+                check(&r.ask("radio")?, lo)?;
+            }
+        }
+    }
+}
+fn run(hub: Hub, rx: Receiver<Action>, demo: bool) {
+    let mut prefs = Settings {
+        hz: BANDS[0][0],
+        pad: 0,
+        filter: 0,
+        tenth_ppm: 0,
+    };
+    let mut offered = None;
+    let mut id = 0u64;
+    loop {
+        let radio = if demo { Ok(None) } else { Radio::find() };
+        let msg = match radio {
+            Ok(None) if !demo => {
+                let drives = boot::drives();
+                if let [p] = drives.as_slice() {
+                    if offered.as_ref() != Some(p) {
+                        id += 1;
+                        offered = Some(p.clone());
+                        hub.state(format!("boot|{id}"));
+                    }
+                    if rx.recv_timeout(Duration::from_millis(800)) == Ok(Action::Flash(id)) {
+                        offered = None;
+                        if matches!(Radio::find(), Ok(None)) && boot::drives() == drives {
+                            hub.state(
+                                "wait|Installing V7 firmware. Keep the USB cable connected…".into(),
+                            );
+                            let ok = boot::install(p).is_ok();
+                            hub.state(
+                                if ok {
+                                    "wait|Waiting for V7 to restart…"
+                                } else {
+                                    "wait|Write not confirmed. Checking for V7… "
+                                }
+                                .into(),
+                            );
+                            thread::sleep(Duration::from_secs(4));
+                        }
+                    }
+                    continue;
+                }
+                if drives.len() > 1 {
+                    "Disconnect other RP2040 boot drives."
+                } else {
+                    "Connect SimpSDR V7 by USB. Scanning automatically…"
+                }
+            }
+            Ok(r) => {
+                hub.state("wait|Starting receiver…".into());
+                receive(r, &mut prefs, &hub, &rx).unwrap_err()
+            }
+            Err(e) => e,
+        };
+        offered = None;
+        hub.state(format!("wait|{msg}"));
+        thread::sleep(Duration::from_secs(1));
+    }
+}
+fn main() -> std::io::Result<()> {
+    let (tx, rx) = mpsc::sync_channel(8);
+    let hub = Hub(Arc::new(Mutex::new(Default::default())));
+    let demo = std::env::args().any(|x| x == "--demo");
+    let worker = hub.clone();
+    thread::spawn(move || run(worker, rx, demo));
+    web::serve(hub, tx)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn commands() {
+        assert_eq!(parse("pad/20"), Some(Action::Pad(20)));
+        assert_eq!(parse("tune/7100000"), Some(Action::Tune(7100000)));
+        for s in ["pad/1", "tune/0", "filter/30", "tune/7100001", "bootsel/1"] {
+            assert!(parse(s).is_none())
+        }
+        assert_eq!(
+            check("OK LO=7042000 MS=0x01 RATE=96000", 7042000),
+            Ok(96000)
+        );
+        assert!(check("OK LO=7042000 MS=0xA8 RATE=96000", 7042000).is_err());
+    }
+}

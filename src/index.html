@@ -1,0 +1,742 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  />
+  <title>SimpSDR V7 · Skimmer</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #0a1018;
+      color: #e2ecf5;
+      margin: auto;
+      max-width: 1500px;
+      padding: 0 3vw 32px;
+      font:
+        14px system-ui,
+        sans-serif;
+      --edge: #263443;
+      --a: #64e4c2;
+      --muted: #9bafc3;
+      color-scheme: dark;
+    }
+    header,
+    .row,
+    nav,
+    .bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    header {
+      height: 70px;
+      border-bottom: 1px solid var(--edge);
+    }
+    b {
+      font-size: 19px;
+      letter-spacing: -0.6px;
+    }
+    em {
+      font-style: normal;
+      color: var(--a);
+    }
+    svg {
+      width: 34px;
+      color: var(--a);
+    }
+    .right {
+      margin-left: auto;
+    }
+    time,
+    td,
+    #freq,
+    #cursor {
+      font:
+        14px ui-monospace,
+        monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    small,
+    th,
+    summary,
+    .muted,
+    time {
+      color: var(--muted);
+    }
+    small,
+    th {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+    }
+    #state {
+      padding: 6px 10px;
+      background: #263140;
+      border-radius: 20px;
+      font-size: 12px;
+    }
+    #state.live {
+      background: #123b35;
+      color: var(--a);
+    }
+    button,
+    input,
+    select {
+      background: #151f2c;
+      color: inherit;
+      border: 1px solid #364659;
+      border-radius: 7px;
+      font: inherit;
+      padding: 9px 14px;
+    }
+    button,
+    summary,
+    select {
+      cursor: pointer;
+    }
+    button:enabled:hover,
+    summary:hover {
+      color: var(--a);
+      border-color: var(--a);
+    }
+    button.active,
+    button.primary,
+    button.primary:enabled:hover {
+      background: var(--a);
+      color: #062823;
+      border-color: var(--a);
+      font-weight: 650;
+    }
+    button.on:disabled {
+      opacity: 1;
+    }
+    button:disabled,
+    fieldset:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    fieldset {
+      border: 0;
+      margin: 0;
+      padding: 0;
+      min-width: 0;
+    }
+    #freq {
+      font-size: clamp(25px, 3vw, 39px);
+      font-weight: 550;
+      letter-spacing: -1px;
+    }
+    .bar {
+      padding: 19px 0;
+      gap: 22px;
+    }
+    details[open] {
+      padding-bottom: 18px;
+    }
+    summary {
+      font-size: 13px;
+    }
+    details .row {
+      margin-top: 12px;
+    }
+    input {
+      width: 128px;
+    }
+    label {
+      color: var(--muted);
+    }
+    section,
+    dialog {
+      border: 1px solid var(--edge);
+      border-radius: 12px;
+      background: #101925;
+      overflow: hidden;
+      color: inherit;
+    }
+    h2 {
+      font-size: 15px;
+      margin: 0;
+      font-weight: 600;
+    }
+    section > .row {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--edge);
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      background: #080e17;
+    }
+    #scope {
+      height: 182px;
+    }
+    #water {
+      height: 104px;
+    }
+    #plot {
+      position: relative;
+    }
+    #notice {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-content: center;
+      text-align: center;
+      padding: 20px;
+      background: #0b1321b8;
+      color: #c6d6e6;
+    }
+    #notice:empty {
+      display: none;
+    }
+    #panels {
+      display: grid;
+      grid-template-columns: 1fr 1.25fr;
+      gap: 16px;
+      margin-top: 16px;
+    }
+    #panels section {
+      min-width: 0;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      white-space: nowrap;
+      text-align: left;
+    }
+    td,
+    th {
+      padding: 10px 9px;
+      border-bottom: 1px solid #202c3b;
+    }
+    td:first-child,
+    th:first-child {
+      padding-left: 16px;
+    }
+    td {
+      font-size: 13px;
+    }
+    td:last-child {
+      color: var(--a);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      min-width: 150px;
+    }
+    .scroll {
+      height: 245px;
+      overflow: auto;
+    }
+    thead {
+      position: sticky;
+      top: 0;
+      background: #101925;
+    }
+    .empty {
+      text-align: center;
+      padding: 38px 15px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    tbody:not(:empty) + tfoot {
+      display: none;
+    }
+    #focus button {
+      padding: 5px 10px;
+      font-size: 12px;
+    }
+    #focus .on {
+      color: var(--a);
+      background: #113530;
+      border-color: #266558;
+    }
+    .warn {
+      color: #ffca7c;
+    }
+    dialog {
+      padding: 24px;
+      width: min(450px, 94%);
+    }
+    dialog::backdrop {
+      background: #040914bb;
+    }
+    p {
+      line-height: 1.6;
+    }
+    #error {
+      color: #ffca7c;
+    }
+    @media (max-width: 930px) {
+      #panels {
+        grid-template-columns: 1fr;
+      }
+      .bar {
+        gap: 12px;
+      }
+      nav {
+        gap: 5px;
+      }
+      button {
+        padding: 8px 11px;
+      }
+      time {
+        font-size: 12px;
+      }
+    }
+  </style>
+  <header>
+    <svg
+      viewBox="0 0 36 32"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="3"
+      stroke-linecap="round"
+    >
+      <path d="M2 13v6m6-11v16m6-21v26m6-19v12m6-17v22m6-14v6" /></svg
+    ><b>SimpSDR <em>V7</em></b
+    ><span id="state">Scanning</span><time class="right" id="utc"></time>
+  </header>
+  <fieldset disabled id="controls">
+    <div class="bar">
+      <div>
+        <small>Center frequency</small>
+        <div><span id="freq">7.042 000</span> MHz</div>
+      </div>
+      <nav class="right" id="bands">
+        <button data-hz="7042000">40 m</button
+        ><button data-hz="14054000">20 m</button
+        ><button data-hz="21054000">15 m</button
+        ><button data-hz="28042000">10 m</button>
+      </nav>
+      <button id="settings" aria-expanded="false">Advanced ▾</button>
+    </div>
+    <div id="advanced" hidden>
+      <form class="row" id="manual">
+        <label
+          >Center MHz
+          <input
+            required
+            type="number"
+            id="mhz"
+            min="4.762"
+            max="90"
+            step=".0001" /></label
+        ><button>Tune</button>
+        <label
+          >Attenuator
+          <select id="pad">
+            <option value="0">Off</option>
+            <option value="20">20 dB</option>
+          </select></label
+        >
+        <label
+          >Band filter
+          <select id="filter">
+            <option value="0">Automatic</option>
+            <option value="40">40 m</option>
+            <option value="20">20 m</option>
+            <option value="15">15 m</option>
+            <option value="10">10 m</option>
+          </select></label
+        >
+        <label
+          >LO error (ppm)
+          <input
+            type="number"
+            id="ppm"
+            min="-200"
+            max="200"
+            step="0.1"
+            value="0"
+        /></label>
+      </form>
+      <p class="muted">
+        Use 20 dB for strong signals. Tuning restores automatic filter selection
+        and restarts decoder timing.
+      </p>
+    </div>
+  </fieldset>
+  <div id="error" role="alert"></div>
+  <section>
+    <div class="row">
+      <h2>Spectrum</h2>
+      <span class="muted" id="span">96 kHz</span
+      ><span class="right" id="cursor"></span>
+    </div>
+    <div id="plot">
+      <canvas id="scope"></canvas
+      ><canvas id="water" width="960" height="104"></canvas>
+      <div id="notice" role="status">Looking for SimpSDR V7…</div>
+    </div>
+    <div class="row">
+      <small>Skimming</small>
+      <nav id="focus"></nav>
+      <span class="right muted" id="help">Automatic mode selection</span>
+    </div>
+  </section>
+  <div id="panels">
+    <section>
+      <div class="row">
+        <h2>CW skimmer</h2>
+        <small class="right">Vail</small>
+      </div>
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>kHz</th>
+              <th>dB</th>
+              <th>WPM</th>
+              <th>Text</th>
+            </tr>
+          </thead>
+          <tbody id="cw"></tbody>
+          <tfoot>
+            <tr>
+              <th class="empty" colspan="4">Waiting for Morse signals</th>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
+    <section>
+      <div class="row">
+        <h2>Band activity</h2>
+        <select
+          class="right"
+          id="show"
+          style="padding: 3px 8px; font-size: 12px"
+          aria-label="Digital mode"
+        >
+          <option>All modes</option>
+          <option>FT8</option>
+          <option>FT4</option>
+          <option>WSPR</option>
+        </select>
+      </div>
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>UTC</th>
+              <th>Mode</th>
+              <th>dB</th>
+              <th>DT</th>
+              <th>kHz</th>
+              <th>Message</th>
+            </tr>
+          </thead>
+          <tbody id="digital"></tbody>
+          <tfoot>
+            <tr>
+              <th class="empty" colspan="6">Waiting for digital messages</th>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
+  </div>
+  <p class="muted">
+    FT4 updates every 7.5 s, FT8 every 15 s and WSPR every 2 minutes. Keep your
+    computer clock synchronized.
+  </p>
+  <dialog id="boot">
+    <h2>Install SimpSDR V7 firmware?</h2>
+    <p>
+      A USB drive is in RP2040 bootloader mode. It cannot identify the board
+      model. Installing will replace its current firmware.
+    </p>
+    <p>
+      Confirm that the only RP2040 boot drive connected is your SimpSDR V7. Keep
+      it connected during installation.
+    </p>
+    <div class="row">
+      <button id="cancel">Cancel</button
+      ><button class="primary right" id="install">Install on my V7</button>
+    </div>
+  </dialog>
+  <script>
+    const $ = (id) => document.getElementById(id),
+      utc = () => new Date().toISOString().slice(11, 19);
+    function clock() {
+      $("utc").textContent = utc() + " UTC";
+    }
+    clock();
+    setInterval(clock, 1000);
+    let hz = 7042000,
+      rate = 96000,
+      plan = [],
+      ticket = null,
+      active = [],
+      tracks = new Map(),
+      spectrum = [];
+    const scope = $("scope"),
+      water = $("water"),
+      w = water.getContext("2d");
+    function draw(bins) {
+      const W = scope.clientWidth,
+        H = scope.clientHeight,
+        d = devicePixelRatio || 1;
+      if (!W) return;
+      scope.width = W * d;
+      scope.height = H * d;
+      const g = scope.getContext("2d");
+      g.scale(d, d);
+      g.font = "11px monospace";
+      const top = bins.length
+        ? Math.max(-90, Math.min(0, Math.ceil(Math.max(...bins) / 10) * 10 + 10))
+        : -70;
+      const y = (db) => 12 + ((top - db) * (H - 38)) / (top + 150);
+      for (let db = top; db >= -145; db -= top <= -70 ? 15 : 30) {
+        g.fillStyle = "#1d2b3b";
+        g.fillRect(0, y(db), W, 1);
+        g.fillStyle = "#93a7bb";
+        g.fillText(db + (db === top ? " dBFS" : ""), 5, y(db) + 4);
+      }
+      const steps = W < 650 ? 4 : 8;
+      for (let i = 0; i <= steps; i++) {
+        const x = (W * i) / steps;
+        g.fillStyle = i === steps / 2 ? "#3c5769" : "#1d2b3b";
+        g.fillRect(x, 0, 1, H - 21);
+        g.fillStyle = "#b1c4d6";
+        g.textAlign = i === 0 ? "left" : i === steps ? "right" : "center";
+        g.fillText(
+          ((hz + rate * (i / steps - 0.5)) / 1e6).toFixed(4),
+          x,
+          H - 6,
+        );
+      }
+      plan.slice(1).forEach((dial, i) => {
+        const x = W * (0.5 + (dial + 1500 - hz) / rate);
+        if (x < 0 || x > W) return;
+        g.fillStyle = "#77dec124";
+        g.fillRect(x - (1500 * W) / rate, 0, (3000 * W) / rate, H - 20);
+        g.textAlign = "center";
+        g.fillStyle = "#86e3cb";
+        g.fillText(
+          ["FT8", "FT4", "WSPR"][i],
+          Math.min(W - 18, x),
+          14 + 14 * (i % 2),
+        );
+      });
+      if (!bins.length) return;
+      g.beginPath();
+      bins.forEach((b, i) =>
+        g.lineTo((W * i) / bins.length, Math.max(0, y(b))),
+      );
+      g.strokeStyle = "#62e3c3";
+      g.lineWidth = 1.25;
+      g.stroke();
+      g.lineTo(W, H - 21);
+      g.lineTo(0, H - 21);
+      g.closePath();
+      g.fillStyle = "#31c6b020";
+      g.fill();
+    }
+    function fft(bins) {
+      spectrum = bins;
+      draw(bins);
+      w.drawImage(water, 0, 1);
+      const strip = w.createImageData(960, 1);
+      for (let i = 0; i < 960; i++) {
+        const v = Math.max(
+          0,
+          Math.min(1, (bins[Math.floor((i * bins.length) / 960)] + 126) / 38),
+        );
+        strip.data.set(
+          [
+            8 + 245 * Math.max(0, v * 2 - 1),
+            17 + 215 * v,
+            30 + 160 * Math.sin(v * 2.7),
+            255,
+          ],
+          4 * i,
+        );
+      }
+      w.putImageData(strip, 0, 0);
+    }
+    draw([]);
+    window.onresize = () => draw(spectrum);
+    $("plot").onpointermove = (e) => {
+      if (!$("controls").disabled)
+        $("cursor").textContent =
+          (
+            (hz +
+              rate *
+                ((e.clientX - $("plot").getBoundingClientRect().left) /
+                  scope.clientWidth -
+                  0.5)) /
+            1e6
+          ).toFixed(6) + " MHz";
+    };
+    $("plot").onpointerleave = () => ($("cursor").textContent = "");
+    async function send(cmd) {
+      $("error").textContent = "";
+      try {
+        const r = await fetch("/" + cmd, {
+          method: "POST",
+          headers: { "X-SimpSDR": "1" },
+        });
+        if (!r.ok) throw Error();
+      } catch {
+        $("error").textContent =
+          "Command failed. Check the receiver connection.";
+      }
+    }
+    $("settings").onclick = () => {
+      $("advanced").hidden = !$("advanced").hidden;
+      $("settings").setAttribute("aria-expanded", !$("advanced").hidden);
+    };
+    $("bands").onclick = (e) => {
+      if (e.target.dataset.hz) send("tune/" + e.target.dataset.hz);
+    };
+    $("manual").onsubmit = (e) => {
+      e.preventDefault();
+      send("tune/" + Math.round(1e6 * $("mhz").value));
+    };
+    $("ppm").onchange = () => {
+      if ($("ppm").checkValidity())
+        send("ppm/" + Math.round(10 * $("ppm").value));
+    };
+    for (const id of ["pad", "filter"])
+      $(id).onchange = () => send(id + "/" + $(id).value);
+    $("cancel").onclick = () => $("boot").close();
+    $("install").onclick = () => {
+      $("boot").close();
+      send("flash/" + ticket);
+    };
+    function row(target, fields) {
+      const r = $(target).insertRow(0);
+      for (const f of fields) r.insertCell().textContent = f;
+      return r;
+    }
+    $("show").onchange = () => {
+      for (const r of $("digital").rows)
+        r.hidden =
+          $("show").selectedIndex > 0 &&
+          r.cells[1].textContent !== $("show").value;
+    };
+    function decode(a) {
+      const [mode, type, id] = a;
+      if (type === "END") {
+        tracks.delete(id);
+        return;
+      }
+      if (type === "TEXT") {
+        if (Math.abs(+a[3] - hz) < 40) return;
+        let r = tracks.get(id);
+        if (!r) {
+          r = row("cw", ["", "", "", ""]);
+          tracks.set(id, r);
+        }
+        r.cells[0].textContent = (a[3] / 1000).toFixed(3);
+        r.cells[1].textContent = a[4];
+        r.cells[2].textContent = a[5];
+        r.cells[3].textContent = (
+          r.cells[3].textContent + a.slice(6).join("|")
+        ).slice(-100);
+        r.dataset.last = Date.now();
+        r.dataset.id = id;
+      } else if (type === "MSG") {
+        row("digital", [
+          utc(),
+          mode,
+          a[3],
+          Number(a[4]).toFixed(2),
+          (id / 1000).toFixed(3),
+          a.slice(5).join("|"),
+        ]);
+        if ($("digital").rows.length > 300) $("digital").deleteRow(-1);
+        $("show").onchange();
+      }
+    }
+    setInterval(() => {
+      for (const r of [...$("cw").rows])
+        if (Date.now() - r.dataset.last > 45000) {
+          if (tracks.get(r.dataset.id) === r) tracks.delete(r.dataset.id);
+          r.remove();
+        }
+    }, 3000);
+    function state(a) {
+      const live = ["live", "demo"].includes(a[0]);
+      $("controls").disabled = !live;
+      $("state").className = live ? "live" : "";
+      $("state").textContent = live
+        ? a[0] === "demo"
+          ? "Demo"
+          : "Receiving"
+        : a[0] === "boot"
+          ? "Bootloader"
+          : "Scanning";
+      $("focus").replaceChildren();
+      $("cw").replaceChildren();
+      tracks.clear();
+      w.clearRect(0, 0, 960, 104);
+      spectrum = [];
+      plan = [];
+      if (a[0] !== "boot") $("boot").close();
+      if (!live) {
+        $("help").textContent = "Automatic mode selection";
+        $("notice").textContent =
+          a[0] === "boot" ? "RP2040 boot drive detected" : a[1];
+        draw([]);
+        if (a[0] === "boot") {
+          ticket = a[1];
+          if (!$("boot").open) $("boot").showModal();
+          const b = document.createElement("button");
+          b.textContent = "Review firmware";
+          b.onclick = () => $("boot").showModal();
+          $("focus").append(b);
+        }
+        return;
+      }
+      $("notice").textContent = "";
+      hz = +a[1];
+      rate = +a[2];
+      active = a[5].trim().split(" ");
+      plan = a[6].split(",").map(Number);
+      $("freq").textContent = (hz / 1e6).toFixed(6).replace(/(\d{3})$/, " $1");
+      $("ppm").value = a[7] / 10;
+      $("mhz").value = hz / 1e6;
+      $("span").textContent = rate / 1000 + " kHz";
+      $("pad").value = a[3];
+      $("filter").value = a[4];
+      for (const b of $("bands").children)
+        b.classList.toggle("active", +b.dataset.hz === plan[0]);
+      let missing = false;
+      ["CW", "FT8", "FT4", "WSPR"].forEach((m, i) => {
+        const b = document.createElement("button"),
+          on = active.includes(m),
+          bad = active.includes(m + "!");
+        b.textContent = bad ? m + " failed" : on ? m : "Tune " + m;
+        b.className = on ? "on" : "warn";
+        b.title = i ? plan[i] / 1000 + " kHz USB" : "Vail wideband CW";
+        let target = plan[i] - 12000;
+        if (rate === 96000 && hz > 24000000 && i >= 2) target = 28154000;
+        if (rate === 96000 && hz > 19000000 && hz < 24000000 && i > 0)
+          target = 21114000;
+        b.onclick = () => send("tune/" + (i ? target : plan[0]));
+        b.disabled = on;
+        $("focus").append(b);
+        if (!on) missing = true;
+      });
+      $("help").textContent = missing
+        ? "Retune to change coverage"
+        : "All four modes in range";
+      draw([]);
+    }
+    const events = new EventSource("/events");
+    events.onmessage = (e) => {
+      const a = e.data.split("|");
+      if (a[0] === "fft") fft(a[1].split(",").map(Number));
+      else if (["wait", "boot", "live", "demo"].includes(a[0])) state(a);
+      else decode(a);
+    };
+    events.onerror = () =>
+      state(["wait", "Connection interrupted. Reconnecting…"]);
+  </script>
+</html>

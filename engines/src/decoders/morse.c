@@ -1,0 +1,226 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "input.h"
+#include "vail.h"
+
+/* A 128-bin engine searches its inner bins. Give adjacent engines overlap
+ * but assign each RF bin to exactly one output slice. */
+#define STEP 96
+#define MARGIN ((VAIL_N_BINS - STEP) / 2)
+#define TEXT_CAP 1504
+struct track {
+	struct track *next;
+	int id, snr, wpm;
+	uint32_t channel, hz;
+	bool seen;
+	unsigned unchanged;
+	long dropped;
+	size_t sent;
+	char text[TEXT_CAP];
+};
+static uint32_t serial;
+static int threshold = -100;
+
+static void
+emit(struct track *t, size_t len)
+{
+	if (t->snr < threshold)
+		return;
+	while (t->sent < len) {
+		size_t n = len - t->sent;
+		if (n > 900)
+			n = 900;
+		printf("TEXT|%u|%u|%d|%d|%.*s\n", t->channel, t->hz, t->snr,
+		       t->wpm, (int)n, t->text + t->sent);
+		t->sent += n;
+	}
+}
+
+static void
+end_track(struct track *t)
+{
+	emit(t, strlen(t->text));
+	if (t->sent)
+		printf("END|%u\n", t->channel);
+}
+
+/* Vail revises the trailing characters as timing and word boundaries
+ * settle. Hold back that suffix. If an older correction reaches text
+ * already sent, start a fresh channel instead of splicing two readings. */
+static void
+revise(struct track *t, char *text, long dropped, bool flush)
+{
+	size_t len = strlen(text), old = strlen(t->text);
+	long shift = dropped - t->dropped;
+	if (shift > 0 && (size_t)shift <= old) {
+		memmove(t->text, t->text + shift, old - shift + 1);
+		t->sent = t->sent > (size_t)shift ? t->sent - shift : 0;
+	}
+	t->dropped = dropped;
+	if (strncmp(t->text, text, t->sent)) {
+		printf("END|%u\n", t->channel);
+		t->channel = ++serial;
+		t->sent = 0;
+	}
+	if (strcmp(t->text, text)) {
+		strcpy(t->text, text);
+		t->unchanged = 0;
+	} else if (t->unchanged < 10)
+		t->unchanged++;
+	size_t stable =
+	    flush || t->unchanged >= 9 ? len : (len > 3 ? len - 3 : 0);
+	emit(t, stable);
+}
+
+static void
+collect(vail_api *h, struct track **list, int start, int bins, double step,
+	uint32_t dial, bool flush)
+{
+	for (struct track *t = *list; t; t = t->next)
+		t->seen = false;
+	for (int j = 0; j < vail_channel_count_all(h); j++) {
+		char text[TEXT_CAP];
+		int pitch, id;
+		int n =
+		    vail_channel_text(h, j, text, sizeof(text), &pitch, &id);
+		if (n <= 0)
+			continue;
+		/* Vail reports a local pitch on its fixed 200 Hz / 7.8125 Hz
+		 * grid. */
+		int bin = (int)lround((pitch - 200) / 7.8125);
+		if (bin < MARGIN || bin >= MARGIN + STEP || start + bin >= bins)
+			continue;
+		double hz = dial + (start + bin - bins / 2) * step;
+		if (hz < 1 || hz > UINT32_MAX)
+			continue;
+		for (int k = 0; k < n; k++)
+			if ((unsigned char)text[k] < 32 || text[k] == 127)
+				text[k] = ' ';
+		struct track *t = *list;
+		while (t && t->id != id)
+			t = t->next;
+		if (!t) {
+			t = calloc(1, sizeof(*t));
+			if (!t)
+				exit(1);
+			t->id = id;
+			t->channel = ++serial;
+			t->next = *list;
+			*list = t;
+		}
+		t->seen = true;
+		t->hz = (uint32_t)llround(hz);
+		vail_channel_stats(h, j, &t->snr, &t->wpm, NULL);
+		revise(t, text, vail_channel_dropped(h, j), flush);
+	}
+	while (*list) {
+		struct track *t = *list;
+		if (!t->seen || flush) {
+			end_track(t);
+			*list = t->next;
+			free(t);
+		} else
+			list = &t->next;
+	}
+}
+
+static void
+feed(vail_api *h, const float *power, const float *spectrum, int start,
+     int bins)
+{
+	float outside = 0, pad[2 * VAIL_N_BINS] = {0};
+	for (int k = 1; k <= MARGIN; k++) {
+		int lo = start - k, hi = start + VAIL_N_BINS - 1 + k;
+		if (lo >= 0 && power[lo] > outside)
+			outside = power[lo];
+		if (hi < bins && power[hi] > outside)
+			outside = power[hi];
+	}
+	if (start < 0 || start + VAIL_N_BINS > bins) {
+		for (int k = 0; k < VAIL_N_BINS; k++)
+			if (start + k >= 0 && start + k < bins)
+				memcpy(pad + 2 * k, spectrum + 2 * (start + k),
+				       2 * sizeof(float));
+		API_FeedBins(h, pad, outside);
+	} else
+		API_FeedBins(h, spectrum + 2 * start, outside);
+}
+
+int
+main(int argc, char **argv)
+{
+	if (version_option(argc, argv, "morsedec"))
+		return 0;
+	if (argc == 3 && !strcmp(argv[1], "--snr")) {
+		char *end;
+		long n = strtol(argv[2], &end, 10);
+		if (!*argv[2] || *end || n < -100 || n > 100)
+			return 2;
+		threshold = (int)n;
+	} else if (argc != 1) {
+		fprintf(stderr, "usage: morsedec [--snr dB]\n");
+		return 2;
+	}
+	struct input in = decoder_input(true);
+	vail_iq *iq = vail_iq_new(in.rate);
+	if (!iq)
+		return 1;
+	int bins = vail_iq_bins(iq), count = (bins + STEP - 1) / STEP;
+	double step = vail_iq_bin_hz(iq);
+	vail_api **engines = calloc(count, sizeof(*engines));
+	struct track **tracks = calloc(count, sizeof(*tracks));
+	size_t block = 2 * (vail_iq_hop(iq) + 1);
+	float *samples = calloc(block, sizeof(float));
+	if (!engines || !tracks || !samples)
+		return 1;
+	hello("morsedec", "CW");
+	for (int i = 0; i < count; i++) {
+		engines[i] = API_New();
+		if (!engines[i])
+			return 1;
+		API_BinGrid(engines[i], (i * STEP - MARGIN - bins / 2) * step,
+			    step);
+	}
+	_Static_assert(sizeof(float) == 4, "cf32 requires 32-bit float");
+	const uint16_t one = 1;
+	unsigned frame = 0, silent = 0;
+	for (;;) {
+		size_t need = 2 * vail_iq_hop(iq);
+		size_t got = fread(samples, sizeof(float), need, stdin);
+		if (!got && ++silent > VAIL_FE_DELAY)
+			break;
+		if (got < need)
+			memset(samples + got, 0, (need - got) * sizeof(float));
+		if (!*(const unsigned char *)&one) {
+			for (size_t j = 0; j < got; j++) {
+				unsigned char *b = (unsigned char *)&samples[j];
+				uint32_t bits = b[0] | (uint32_t)b[1] << 8 |
+						(uint32_t)b[2] << 16 |
+						(uint32_t)b[3] << 24;
+				memcpy(&samples[j], &bits, 4);
+			}
+		}
+		const float *power = vail_iq_process(iq, samples);
+		const float *spectrum = vail_iq_complex(iq);
+		if (frame % 8 == 0)
+			vail_share_effort(engines, count, 16000);
+		for (int i = 0; i < count; i++) {
+			int start = i * STEP - MARGIN;
+			feed(engines[i], power, spectrum, start, bins);
+			if (frame % 8 == 0)
+				collect(engines[i], &tracks[i], start, bins,
+					step, in.dial, false);
+		}
+		frame++;
+	}
+	for (int i = 0; i < count; i++) {
+		API_Flush(engines[i], VAIL_FE_DELAY);
+		collect(engines[i], &tracks[i], i * STEP - MARGIN, bins, step,
+			in.dial, true);
+		API_Free(engines[i]);
+	}
+	free(tracks);
+	free(engines);
+	free(samples);
+	vail_iq_free(iq);
+	return ferror(stdin) ? 1 : 0;
+}
