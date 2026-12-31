@@ -142,6 +142,36 @@ When no V7 is available, the app looks for a mounted RP2040 USB drive with a mat
 
 The embedded v7.uf2 comes from the local SimpSDRfw_v7/build/simpsdr.uf2 bench build, SHA-256 `9df08013600bbb56a4569be3f986c113a34e204ee0f129c38acc82ac3d96f324`. This targets the 2 MiB RP2040-Zero V7 and USB cafe:4015.
 
+## Windows x64
+
+Extract the Windows ZIP into a writable folder and launch **SimpSDRdrv.exe**. Keep all seven DLLs beside it. Desktop mode requires the Microsoft Edge WebView2 Runtime. Enable microphone access for desktop apps. The V7 appears as **SimpSDR Control** on HID and **IQ Capture** on WASAPI, sometimes with a localized microphone label and port number. Use stereo at the board's sample rate. No COM port selection or USB driver replacement is required.
+
+To build, install Rustup and MSYS2. Install native dependencies in the MSYS2 UCRT64 shell.
+
+```sh
+pacman -S --needed make mingw-w64-ucrt-x86_64-{gcc,pkgconf,fftw,flac,hidapi,portaudio}
+```
+
+Run these commands from the repository root in PowerShell. The script accepts `-Msys` for a nondefault MSYS2 location and leaves the default Rust toolchain unchanged.
+
+```powershell
+rustup toolchain install stable-gnu --profile minimal --component clippy,rustfmt
+.\packaging\windows.ps1
+.\target\dist\SimpSDRdrv\SimpSDRdrv.exe
+```
+
+Quit from the tray before testing. The Cargo checks work without a radio. **live_v7.py** requires one 96 kHz V7 and Python 3. It retunes all four bands, changes the pad and filter, relocks the oscillator and checks a temporary 32-second stereo recording. A successful run leaves the radio on 7.042 MHz with automatic filtering and 0 dB attenuation. Set `$env:REPLAY='1'` to capture on 10 m and run the optional replay check with FFmpeg on PATH. Replay checks processing even when no station is on the air.
+
+```powershell
+$env:Path = "C:\msys64\ucrt64\bin;C:\msys64\usr\bin;$env:Path"
+$env:PKG_CONFIG_PATH = 'C:\msys64\ucrt64\lib\pkgconfig'
+cargo +stable-gnu test --release --locked
+cargo +stable-gnu clippy --release --all-targets -- -D warnings
+py -X utf8 tests/live_v7.py
+```
+
+For the service and browser tests below, set `EXE` to the absolute path of the packaged executable. Set `RIGCTL` to the path of `rigctl-wsjtx.exe` if using WSJT-X, and `CHROMIUM` to the Edge executable. Run decoder fixtures from `target/dist/SimpSDRdrv` with `py ../../../engines/tests/signals.py`.
+
 ## Build and run
 
 Use stable Rust, GNU Make, a GNU-compatible C compiler with pthreads and pkg-config. Debian/Ubuntu packages include `build-essential cmake pkg-config portaudio19-dev libhidapi-dev libfftw3-dev libflac-dev`.
@@ -151,11 +181,11 @@ cargo build --release
 ./target/release/SimpSDRdrv
 ```
 
-Distribute only **SimpSDRdrv**. This executable contains the four decoder entry points, web interface, firmware and country data. The driver uses the same executable for a supervised V7 audio input process and one worker per active mode. Only the receiver starts workers. Browser connections subscribe to existing streams.
+The Windows package includes runtime DLLs alongside **SimpSDRdrv.exe**. This executable contains the four decoder entry points, web interface, firmware and country data. The driver uses the same executable for a supervised V7 audio input process and one worker per active mode. Only the receiver starts workers. Browser connections subscribe to existing streams.
 
 The plain Cargo executable uses host shared libraries. For a Linux x86-64 AppImage, install squashfs-tools and run `APPIMAGE_RUNTIME=/path/to/type2-runtime packaging/linux.sh` with an XZ-enabled runtime. Ship `target/dist/SimpSDRdrv`. It includes PortAudio, HIDAPI, FFTW, JACK, FLAC and its Ogg dependency and needs a compatible Linux system with audio libraries and FUSE or AppImage extraction support.
 
-Linux tries the V7 USB serial port first, then HID. The account needs access to the serial port or hidraw and the stereo input. On macOS and Windows the control path uses HID. Grant microphone access for the V7 input. For macOS use a native compiler with the libraries on the header and link search paths. For Windows use a native MinGW-w64 GNU Rust environment with pthreads and matching libraries. Only Linux has been tested on hardware. The computer must expose a stereo input containing SimpSDR v7 in its name.
+Linux tries the V7 USB serial port first, then HID. The account needs access to the serial port or hidraw and the stereo input. On macOS and Windows the control path uses HID. Grant microphone access for the V7 input. For macOS use a native compiler with the libraries on the header and link search paths. Linux and Windows x64 have been tested with V7 hardware. Outside Windows the stereo input name must contain SimpSDR v7.
 
 ## Implementation and checks
 
@@ -166,7 +196,7 @@ cargo test --release
 cargo clippy --release --all-targets -- -D warnings
 node tests/results.cjs
 python3 tests/services.py  # local demo, requires ffmpeg, flac and rigctl
-node tests/browser.cjs  # optional Linux test with playwright-core and CHROMIUM set to a Chromium executable
+node tests/browser.cjs  # optional Linux or Windows test with playwright-core and CHROMIUM set to a Chromium executable
 # Optional Linux tray and WebView test with python3-dbus, python3-gi, Xvfb and xdotool
 dbus-run-session -- xvfb-run -a -s '-screen 0 1440x950x24' /usr/bin/python3 tests/desktop.py
 # With USB serial hardware disconnected, simulate a blocked audio read and reconnect

@@ -22,6 +22,8 @@ try {
     foreach ($dll in 'libfftw3f-3', 'libFLAC', 'libhidapi-0', 'libportaudio', 'libogg-0', 'libwinpthread-1') {
         Copy-Item -LiteralPath (Join-Path $bin "$dll.dll") -Destination $dist
     }
+    # Exclude the local WebView2 profile created on first launch.
+    Compress-Archive -Path "$dist\*.exe", "$dist\*.dll" -DestinationPath target\dist\SimpSDRdrv-win-x64.zip -Force
     Write-Output (Join-Path $dist 'SimpSDRdrv.exe')
 } finally {
     Pop-Location
