@@ -4,6 +4,7 @@ mod cluster;
 mod cw;
 mod desktop;
 mod device;
+mod instance;
 mod native;
 mod pll;
 mod skim;

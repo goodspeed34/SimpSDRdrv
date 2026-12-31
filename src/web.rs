@@ -333,7 +333,9 @@ pub fn serve(hub: Hub, tx: SyncSender<Action>, start: impl FnOnce()) -> io::Resu
             _ => {}
         }
     }
+    let mut instance = crate::instance::Instance::acquire(headless)?;
     let listener = TcpListener::bind(("127.0.0.1", port))?;
+    instance.publish(listener.local_addr()?.port())?;
     let host = listener.local_addr()?.to_string();
     let url = format!("http://{host}/");
     start();

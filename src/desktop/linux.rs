@@ -35,6 +35,13 @@ library!(Gtk,"libgtk-3.so.0",
     fn gtk_init_check(P,P)->i32;
     fn gtk_main();
     fn gtk_main_quit();
+    fn gtk_dialog_new()->P;
+    fn gtk_dialog_get_content_area(P)->P;
+    fn gtk_dialog_add_button(P,Str,i32)->P;
+    fn gtk_dialog_run(P)->i32;
+    fn gtk_label_new(Str)->P;
+    fn gtk_label_set_selectable(P,i32);
+    fn gtk_container_set_border_width(P,u32);
     fn gtk_window_new(i32)->P;
     fn gtk_window_set_title(P,Str);
     fn gtk_window_set_default_size(P,i32,i32);
@@ -325,4 +332,27 @@ pub fn run(app: Desktop) -> Result<(), String> {
         (gtk.gtk_widget_destroy)(ui.main);
     }
     Ok(())
+}
+
+pub fn warn_duplicate(message: &str) {
+    // Only GTK is needed for the warning, even if WebKit is unavailable.
+    let Ok(gtk) = Gtk::load() else {
+        return;
+    };
+    unsafe {
+        if (gtk.gtk_init_check)(NIL, NIL) == 0 {
+            return;
+        }
+        let dialog = (gtk.gtk_dialog_new)();
+        (gtk.gtk_window_set_title)(dialog, c"SimpSDRdrv already running".as_ptr());
+        let content = (gtk.gtk_dialog_get_content_area)(dialog);
+        (gtk.gtk_container_set_border_width)(content, 20);
+        let label = (gtk.gtk_label_new)(CString::new(message).unwrap().as_ptr());
+        (gtk.gtk_label_set_selectable)(label, 1);
+        (gtk.gtk_container_add)(content, label);
+        (gtk.gtk_dialog_add_button)(dialog, c"OK".as_ptr(), -5);
+        (gtk.gtk_widget_show_all)(dialog);
+        (gtk.gtk_dialog_run)(dialog);
+        (gtk.gtk_widget_destroy)(dialog);
+    }
 }

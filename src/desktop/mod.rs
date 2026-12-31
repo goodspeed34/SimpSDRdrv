@@ -6,11 +6,11 @@ use std::sync::mpsc::SyncSender;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
-pub use linux::run;
+pub use linux::{run, warn_duplicate};
 #[cfg(any(windows, target_os = "macos"))]
 mod native;
 #[cfg(any(windows, target_os = "macos"))]
-pub use native::run;
+pub use native::{run, warn_duplicate};
 
 pub struct Desktop {
     pub url: String,

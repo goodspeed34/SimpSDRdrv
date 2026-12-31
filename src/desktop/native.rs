@@ -168,3 +168,37 @@ fn launch(app: Desktop) -> Result<(), Error> {
         }
     })
 }
+
+#[cfg(windows)]
+pub fn warn_duplicate(message: &str) {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn MessageBoxW(
+            owner: *mut std::ffi::c_void,
+            text: *const u16,
+            title: *const u16,
+            style: u32,
+        ) -> i32;
+    }
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<_>>();
+    let title = wide("SimpSDRdrv already running");
+    let body = wide(message);
+    unsafe {
+        MessageBoxW(std::ptr::null_mut(), body.as_ptr(), title.as_ptr(), 0x30);
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn warn_duplicate(message: &str) {
+    let _ = std::process::Command::new("/usr/bin/osascript")
+        .args([
+            "-e",
+            "on run argv",
+            "-e",
+            r#"display alert "SimpSDRdrv already running" message (item 1 of argv) as warning"#,
+            "-e",
+            "end run",
+            message,
+        ])
+        .status();
+}

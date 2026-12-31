@@ -4,6 +4,8 @@ Connect one V7 and launch **SimpSDRdrv** (SimpSDRdrv.exe on Windows). The receiv
 
 If a USB unplug leaves the audio backend stuck, the driver stops the capture process after 750 ms without a complete block during reception. Initial audio startup has a five-second deadline. The tray turns red, receiver controls switch off, and device discovery resumes. Connect the V7 again to resume reception automatically.
 
+Only one driver instance runs per user. A second launch warns you and exits, even with a different `--port`. The original receiver keeps running. Use **Show receiver** in the tray or open the existing URL in another browser tab. In headless mode the warning goes to standard error and the second launch exits with status 1. The operating system releases the lock on exit or crash.
+
 ## Desktop and tray
 
 On a desktop, launch without flags. The receiver and the separate decoder WebView use the same HTML and SSE as the browser. All windows share one receiver and one set of decoders.

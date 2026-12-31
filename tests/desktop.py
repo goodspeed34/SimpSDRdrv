@@ -50,7 +50,7 @@ class Watcher(dbus.service.Object):
         self.peer = bus.get_object(sender, str(path), introspect=False)
 
 
-def exercise(process, present=None):
+def exercise(process, env, present=None):
     url = process.stdout.readline().decode().strip().split()[-1]
     peer = wait(lambda: watcher.peer)
     props = dbus.Interface(peer, "org.freedesktop.DBus.Properties")
@@ -125,6 +125,21 @@ def exercise(process, present=None):
     close_window(main)
     wait(lambda: not window("SimpSDRdrv · V7"))
     assert process.poll() is None
+    # A hidden receiver still owns the hardware. A second desktop launch
+    # should display a warning without starting another server.
+    duplicate = sp.Popen([process.args[0], "--demo"], env=env,
+                         stdout=sp.PIPE, stderr=sp.PIPE)
+    try:
+        warning = wait(lambda: window("SimpSDRdrv already running"))
+        assert not window("SimpSDRdrv · V7")
+        close_window(warning)
+        output, error = duplicate.communicate(timeout=5)
+        assert duplicate.returncode == 1 and not output
+        assert url.encode() in error and b"already running" in error
+    finally:
+        if duplicate.poll() is None:
+            duplicate.terminate()
+            duplicate.wait(timeout=5)
     click("Show receiver")
     wait(lambda: window("SimpSDRdrv · V7"))
     click("Quit SimpSDRdrv")
@@ -156,7 +171,7 @@ if __name__ == "__main__":
             args.append("--demo")
         proc = sp.Popen(args, env=env, stdout=sp.PIPE)
         try:
-            exercise(proc, present)
+            exercise(proc, env, present)
         finally:
             if proc.poll() is None:
                 proc.terminate()
