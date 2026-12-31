@@ -144,12 +144,12 @@ The embedded v7.uf2 comes from the local SimpSDRfw_v7/build/simpsdr.uf2 bench bu
 
 ## Windows x64
 
-Extract the Windows ZIP into a writable folder and launch **SimpSDRdrv.exe**. Keep all seven DLLs beside it. Desktop mode requires the Microsoft Edge WebView2 Runtime. Enable microphone access for desktop apps. The V7 appears as **SimpSDR Control** on HID and **IQ Capture** on WASAPI, sometimes with a localized microphone label and port number. Use stereo at the board's sample rate. No COM port selection or USB driver replacement is required.
+Extract the Windows ZIP into a writable folder and launch **SimpSDRdrv.exe**. Keep **WebView2Loader.dll** beside it. These are the only two files in the ZIP. Desktop mode requires the Microsoft Edge WebView2 Runtime. Enable microphone access for desktop apps. The V7 appears as **SimpSDR Control** on HID and **IQ Capture** on WASAPI, sometimes with a localized microphone label and port number. Use stereo at the board's sample rate. No COM port selection or USB driver replacement is required.
 
 To build, install Rustup and MSYS2. Install native dependencies in the MSYS2 UCRT64 shell.
 
 ```sh
-pacman -S --needed make mingw-w64-ucrt-x86_64-{gcc,pkgconf,fftw,flac,hidapi,portaudio}
+pacman -S --needed make mingw-w64-ucrt-x86_64-{gcc,pkgconf,flac,hidapi,portaudio}
 ```
 
 Run these commands from the repository root in PowerShell. The script accepts `-Msys` for a nondefault MSYS2 location and leaves the default Rust toolchain unchanged.
@@ -165,8 +165,8 @@ Quit from the tray before testing. The Cargo checks work without a radio. **live
 ```powershell
 $env:Path = "C:\msys64\ucrt64\bin;C:\msys64\usr\bin;$env:Path"
 $env:PKG_CONFIG_PATH = 'C:\msys64\ucrt64\lib\pkgconfig'
-cargo +stable-gnu test --release --locked
-cargo +stable-gnu clippy --release --all-targets -- -D warnings
+cargo +stable-gnu test --profile compact --features windows-portable --locked
+cargo +stable-gnu clippy --release --features windows-portable --all-targets -- -D warnings
 py -X utf8 tests/live_v7.py
 ```
 
@@ -181,7 +181,7 @@ cargo build --release
 ./target/release/SimpSDRdrv
 ```
 
-The Windows package includes runtime DLLs alongside **SimpSDRdrv.exe**. This executable contains the four decoder entry points, web interface, firmware and country data. The driver uses the same executable for a supervised V7 audio input process and one worker per active mode. Only the receiver starts workers. Browser connections subscribe to existing streams.
+The Windows script builds **SimpSDRdrv.exe** with the compact Cargo profile and the windows-portable feature. It links PortAudio, HIDAPI, FLAC, Ogg and winpthreads statically and uses the bundled KISS FFT for WSPR. This executable contains the four decoder entry points, web interface, firmware and country data. The driver uses the same executable for a supervised V7 audio input process and one worker per active mode. Only the receiver starts workers. Browser connections subscribe to existing streams.
 
 The plain Cargo executable uses host shared libraries. For a Linux x86-64 AppImage, install squashfs-tools and run `APPIMAGE_RUNTIME=/path/to/type2-runtime packaging/linux.sh` with an XZ-enabled runtime. Ship `target/dist/SimpSDRdrv`. It includes PortAudio, HIDAPI, FFTW, JACK, FLAC and its Ogg dependency and needs a compatible Linux system with audio libraries and FUSE or AppImage extraction support.
 

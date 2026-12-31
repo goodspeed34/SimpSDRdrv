@@ -35,7 +35,21 @@
 #include <string.h>
 #include <stdint.h>
 #include <time.h>
+#ifdef WSPR_KISS
+#include "fft/kiss_fftr.h"
+typedef kiss_fft_cpx wspr_complex;
+#define REAL(z) ((z).r)
+#define IMAG(z) ((z).i)
+#define fft_alloc malloc
+#define fft_free free
+#else
 #include <fftw3.h>
+typedef fftwf_complex wspr_complex;
+#define REAL(z) ((z)[0])
+#define IMAG(z) ((z)[1])
+#define fft_alloc fftwf_malloc
+#define fft_free fftwf_free
+#endif
 #include <errno.h>
 
 #include "fano.h"
@@ -53,7 +67,6 @@
 // Possible PATIENCE options: FFTW_ESTIMATE, FFTW_ESTIMATE_PATIENT,
 // FFTW_MEASURE, FFTW_PATIENT, FFTW_EXHAUSTIVE
 #define PATIENCE FFTW_ESTIMATE
-fftwf_plan PLAN1,PLAN2,PLAN3;
 
 unsigned char pr3[162]=
 {1,1,0,0,0,0,0,0,1,0,0,0,1,1,1,0,0,0,1,0,
@@ -94,11 +107,11 @@ static unsigned long downsample(const int16_t *buf2,int ntrmin,float *idat,float
     }
 
     float *realin;
-    fftwf_complex *fftin, *fftout;
+    wspr_complex *fftin, *fftout;
 
-    realin=(float*) fftwf_malloc(sizeof(float)*nfft1);
-    fftout=(fftwf_complex*) fftwf_malloc(sizeof(fftwf_complex)*(nfft1/2+1));
-    PLAN1 = fftwf_plan_dft_r2c_1d(nfft1, realin, fftout, PATIENCE);
+    realin=fft_alloc(sizeof(float)*nfft1);
+    fftout=fft_alloc(sizeof(wspr_complex)*(nfft1/2+1));
+    if (!realin || !fftout) abort();
 
     for (i=0; i<npoints; i++) {
         realin[i]=buf2[i]/32768.0;
@@ -108,30 +121,50 @@ static unsigned long downsample(const int16_t *buf2,int ntrmin,float *idat,float
         realin[i]=0.0;
     }
 
-    fftwf_execute(PLAN1);
-    fftwf_free(realin);
+#ifdef WSPR_KISS
+    kiss_fftr_cfg real = kiss_fftr_alloc(nfft1, 0, NULL, NULL);
+    if (!real) abort();
+    kiss_fftr(real, realin, fftout);
+    kiss_fftr_free(real);
+#else
+    fftwf_plan real = fftwf_plan_dft_r2c_1d(nfft1, realin, fftout, PATIENCE);
+    if (!real) abort();
+    fftwf_execute(real);
+    fftwf_destroy_plan(real);
+#endif
+    fft_free(realin);
 
-    fftin=(fftwf_complex*) fftwf_malloc(sizeof(fftwf_complex)*nfft2);
+    fftin=fft_alloc(sizeof(wspr_complex)*nfft2);
+    if (!fftin) abort();
 
     for (i=0; i<(size_t)nfft2; i++) {
         j=i0+i;
         if( i>(size_t)nh2 ) j=j-nfft2;
-        fftin[i][0]=fftout[j][0];
-        fftin[i][1]=fftout[j][1];
+        memcpy(&fftin[i], &fftout[j], sizeof(*fftin));
     }
 
-    fftwf_free(fftout);
-    fftout=(fftwf_complex*) fftwf_malloc(sizeof(fftwf_complex)*nfft2);
-    PLAN2 = fftwf_plan_dft_1d(nfft2, fftin, fftout, FFTW_BACKWARD, PATIENCE);
-    fftwf_execute(PLAN2);
+    fft_free(fftout);
+    fftout=fft_alloc(sizeof(wspr_complex)*nfft2);
+    if (!fftout) abort();
+#ifdef WSPR_KISS
+    kiss_fft_cfg inverse = kiss_fft_alloc(nfft2, 1, NULL, NULL);
+    if (!inverse) abort();
+    kiss_fft(inverse, fftin, fftout);
+    kiss_fft_free(inverse);
+#else
+    fftwf_plan inverse = fftwf_plan_dft_1d(nfft2, fftin, fftout, FFTW_BACKWARD, PATIENCE);
+    if (!inverse) abort();
+    fftwf_execute(inverse);
+    fftwf_destroy_plan(inverse);
+#endif
 
     for (i=0; i<(size_t)nfft2; i++) {
-        idat[i]=fftout[i][0]/1000.0;
-        qdat[i]=fftout[i][1]/1000.0;
+        idat[i]=REAL(fftout[i])/1000.0;
+        qdat[i]=IMAG(fftout[i])/1000.0;
     }
 
-    fftwf_free(fftin);
-    fftwf_free(fftout);
+    fft_free(fftin);
+    fft_free(fftout);
     return nfft2;
 }
 
@@ -680,7 +713,7 @@ void wspr_decode(const int16_t *pcm)
     delta=60;                                //Fano threshold step
     float bias=0.45;                        //Fano metric bias (used for both Fano and stack algorithms)
 
-    fftwf_complex *fftin, *fftout;
+    wspr_complex *fftin, *fftout;
 #include "./metric_tables.c"
 
     int mettab[2][256];
@@ -697,9 +730,15 @@ void wspr_decode(const int16_t *pcm)
 npoints=downsample(pcm,2,idat,qdat);dialfreq=0;date[0]=uttime[0]=0;
     // Do windowed ffts over 2 symbols, stepped by half symbols
     int nffts=4*floor(npoints/512)-1;
-    fftin=(fftwf_complex*) fftwf_malloc(sizeof(fftwf_complex)*512);
-    fftout=(fftwf_complex*) fftwf_malloc(sizeof(fftwf_complex)*512);
-    PLAN3 = fftwf_plan_dft_1d(512, fftin, fftout, FFTW_FORWARD, PATIENCE);
+    fftin=fft_alloc(sizeof(wspr_complex)*512);
+    fftout=fft_alloc(sizeof(wspr_complex)*512);
+    if (!fftin || !fftout) abort();
+#ifdef WSPR_KISS
+    kiss_fft_cfg forward = kiss_fft_alloc(512, 0, NULL, NULL);
+#else
+    fftwf_plan forward = fftwf_plan_dft_1d(512, fftin, fftout, FFTW_FORWARD, PATIENCE);
+#endif
+    if (!forward) abort();
 
     float (*ps)[nffts] = calloc(512, sizeof(*ps));
     if (!ps) abort();
@@ -726,15 +765,19 @@ npoints=downsample(pcm,2,idat,qdat);dialfreq=0;date[0]=uttime[0]=0;
         for (i=0; i<nffts; i++) {
             for(j=0; j<512; j++ ) {
                 k=i*128+j;
-                fftin[j][0]=idat[k] * w[j];
-                fftin[j][1]=qdat[k] * w[j];
+                REAL(fftin[j])=idat[k] * w[j];
+                IMAG(fftin[j])=qdat[k] * w[j];
             }
-            fftwf_execute(PLAN3);
+#ifdef WSPR_KISS
+            kiss_fft(forward, fftin, fftout);
+#else
+            fftwf_execute(forward);
+#endif
             for (j=0; j<512; j++ ) {
                 k=j+256;
                 if( k>511 )
                     k=k-512;
-                ps[j][i]=fftout[k][0]*fftout[k][0]+fftout[k][1]*fftout[k][1];
+                ps[j][i]=REAL(fftout[k])*REAL(fftout[k])+IMAG(fftout[k])*IMAG(fftout[k]);
             }
         }
 
@@ -1134,11 +1177,13 @@ npoints=downsample(pcm,2,idat,qdat);dialfreq=0;date[0]=uttime[0]=0;
         report_audio(1e6*decodes[i].freq, decodes[i].snr,
                      decodes[i].dt, decodes[i].message, decodes[i].drift);
 
-    fftwf_free(fftin);
-    fftwf_free(fftout);
-    fftwf_destroy_plan(PLAN1);
-    fftwf_destroy_plan(PLAN2);
-    fftwf_destroy_plan(PLAN3);
+    fft_free(fftin);
+    fft_free(fftout);
+#ifdef WSPR_KISS
+    kiss_fft_free(forward);
+#else
+    fftwf_destroy_plan(forward);
+#endif
     free(ps);
     free(grid);
     free(hashtab);

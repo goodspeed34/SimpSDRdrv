@@ -6,7 +6,7 @@ use std::{
     io::{self, Seek, SeekFrom, Write},
 };
 type Ptr = *mut c_void;
-#[link(name = "FLAC")]
+#[cfg_attr(not(all(windows, feature = "windows-portable")), link(name = "FLAC"))]
 unsafe extern "C" {
     fn FLAC__stream_encoder_new() -> Ptr;
     fn FLAC__stream_encoder_delete(p: Ptr);

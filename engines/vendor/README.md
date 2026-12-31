@@ -18,8 +18,9 @@ and line endings are normalized. License identifiers were added where absent.
 * [WSJT-X wsprd](https://github.com/WSJTX/wsjtx/tree/967c85a6119110788b0df3782cf796485b2cee14/lib/wsprd)
   provides the WSPR-2 decoder under GPL-3.0-or-later. The in-memory Fano
   variant uses a direct message callback, bounded string formatting and
-  heap storage for the large power matrix. It links against the host's
-  single-precision FFTW library. No FFTW sources or binaries are bundled.
+  heap storage for the large power matrix. The Windows portable build uses
+  ft8_lib's KISS FFT for the real, inverse and windowed transforms. Other
+  builds use the host's single-precision FFTW library.
 
 The FT and WSPR sources and the five known symbol sequences in
 `tests/tones.txt` came from SkimMasterGo revision

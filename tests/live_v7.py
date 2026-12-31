@@ -80,7 +80,8 @@ with tempfile.TemporaryDirectory() as home:
             stamp = datetime.datetime.strptime(wav.name.split("Z_")[0][:-3],
                                                "IQ_%Y_%m_%d_%H%M%S_%f")
             phase = stamp.second % 15 * 1000 + stamp.microsecond // 1000
-            subprocess.run(["cargo", "+stable-gnu", "test", "--release", "--test",
+            subprocess.run(["cargo", "+stable-gnu", "test", "--profile", "compact",
+                            "--features", "windows-portable", "--test",
                             "recordings", "replay", "--", "--ignored", "--nocapture"],
                            env=dict(os.environ, IQ=str(wav), CENTER="28042000",
                                     PHASE_MS=str(phase)), check=True)

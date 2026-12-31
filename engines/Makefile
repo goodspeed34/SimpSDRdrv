@@ -2,7 +2,12 @@
 # process-local state isolated by dispatching workers through current_exe().
 OUT ?= build
 CPPFLAGS += -Isrc -Ivendor/vail/src -Ivendor/ft8_lib -MMD -MP
-CFLAGS += -O3 -std=gnu11 -pthread $(shell pkg-config --cflags fftw3f)
+CFLAGS += -O3 -std=gnu11 -pthread
+ifeq ($(WSPR_KISS),1)
+CPPFLAGS += -DWSPR_KISS
+else
+CFLAGS += $(shell pkg-config --cflags fftw3f)
+endif
 C_FILES = $(filter-out vendor/wsprd/metric_tables.c,$(wildcard vendor/vail/src/*.c vendor/ft8_lib/*/*.c vendor/wsprd/*.c)) src/decoders/input.c src/decoders/audio.c
 OBJECTS = $(addprefix $(OUT)/,$(C_FILES:.c=.o) cw.o ft8.o ft4.o wspr.o)
 

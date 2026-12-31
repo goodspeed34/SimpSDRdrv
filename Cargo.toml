@@ -3,6 +3,16 @@ name = "simpsdr"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+windows-portable = []
+
+[profile.compact]
+inherits = "release"
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
 [dependencies]
 rustfft = "6.4.1"
 time = { version = "0.3", features = ["std"] }
