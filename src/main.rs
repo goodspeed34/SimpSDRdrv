@@ -1,4 +1,5 @@
 mod boot;
+mod capture;
 mod cluster;
 mod cw;
 mod desktop;
@@ -8,7 +9,8 @@ mod pll;
 mod skim;
 mod spy;
 mod web;
-use device::{Audio, Radio, Result};
+use capture::Audio;
+use device::{Radio, Result};
 use skim::{BANDS, Skim, band};
 use std::{
     sync::{
@@ -104,9 +106,6 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
         let mut monitor = pll::Monitor::default();
         let mut blocks = 0u64;
         let mut reset = false;
-        if r.is_some() {
-            hub.pll("Locked");
-        }
         let mut tick = 0u64;
         let mut next = Instant::now();
         loop {
@@ -146,7 +145,10 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
                 _ => {}
             }
             if let Some(audio) = &mut audio {
-                audio.read(&mut iq)?
+                audio.read(&mut iq)?;
+                if tick == 0 {
+                    hub.pll("Locked");
+                }
             } else {
                 for (i, p) in iq.chunks_exact_mut(2).enumerate() {
                     let t = (tick as f64 * 0.01 + i as f64 / rate as f64) * std::f64::consts::TAU;
@@ -295,6 +297,7 @@ fn run(hub: Hub, rx: Receiver<Action>, demo: bool) {
 }
 fn main() -> std::io::Result<()> {
     native::dispatch();
+    capture::dispatch();
     let (tx, rx) = mpsc::sync_channel(8);
     let hub = Hub(Arc::new(Mutex::new(Default::default())));
     let demo = std::env::args().any(|x| x == "--demo");

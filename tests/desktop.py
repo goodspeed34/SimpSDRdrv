@@ -50,12 +50,18 @@ class Watcher(dbus.service.Object):
         self.peer = bus.get_object(sender, str(path), introspect=False)
 
 
-def exercise(process):
+def exercise(process, present=None):
     url = process.stdout.readline().decode().strip().split()[-1]
     peer = wait(lambda: watcher.peer)
     props = dbus.Interface(peer, "org.freedesktop.DBus.Properties")
-    icon = props.Get("org.kde.StatusNotifierItem", "IconName")
-    assert "#ed4545" in Path(str(icon)).read_text(), icon
+    def color():
+        icon = props.Get("org.kde.StatusNotifierItem", "IconName")
+        return Path(str(icon)).read_text()
+
+    if present is None:
+        assert "#ed4545" in color()
+    else:
+        wait(lambda: "#24ce65" in color())
     path = props.Get("org.kde.StatusNotifierItem", "Menu")
     menu = dbus.Interface(bus.get_object(peer.bus_name, path), "com.canonical.dbusmenu")
 
@@ -89,6 +95,31 @@ def exercise(process):
     time.sleep(1)
     sp.check_call(["xdotool", "mousemove", "--window", main, "150", "790", "click", "1"])
     decoder = wait(lambda: window("SimpSDRdrv · Decoder"))
+    if present:
+        def state():
+            with urllib.request.urlopen(url+"events", timeout=2) as response:
+                rows = []
+                for line in response:
+                    if line.startswith(b"data: ready"):
+                        break
+                    if line.startswith(b"data: "):
+                        rows.append(line[6:].strip())
+                return rows
+        assert state()[0].startswith(b"live|")
+        marker = present.with_name("blocked")
+        present.unlink()
+        wait(lambda: marker.exists() and marker.read_text())
+        start = time.monotonic()
+        wait(lambda: "#ed4545" in color())
+        down = state()
+        assert down[0].startswith(b"wait|") and b"pll|" in down, down[:2]
+        assert time.monotonic() - start < 2
+        assert not Path("/proc", marker.read_text()).exists()
+        assert "SimpSDR V7 disconnected" in labels()
+        present.touch()
+        wait(lambda: "#24ce65" in color())
+        assert state()[0].startswith(b"live|")
+        print("Blocked USB read, disconnected state, red tray, auto-reconnect and green tray passed")
     close_window(decoder)
     wait(lambda: not window("SimpSDRdrv · Decoder"))
     close_window(main)
@@ -110,10 +141,22 @@ if __name__ == "__main__":
         env = dict(os.environ, HOME=home, GDK_BACKEND="x11", GIO_USE_VFS="local",
                    LIBGL_ALWAYS_SOFTWARE="1", XDG_SESSION_TYPE="x11")
         env.pop("WAYLAND_DISPLAY", None)
-        proc = sp.Popen([os.getenv("EXE", "target/release/SimpSDRdrv"), "--demo"],
-                        env=env, stdout=sp.PIPE)
+        args = [os.getenv("EXE", "target/release/SimpSDRdrv")]
+        present = None
+        if os.getenv("TEST_UNPLUG"):
+            if list(Path("/dev").glob("ttyACM*")):
+                raise RuntimeError("Disconnect serial hardware before the simulated USB test")
+            present = Path(home, "present")
+            present.touch()
+            lib = Path(home, "unplug.so")
+            sp.check_call(["cc", "-shared", "-fPIC", "tests/unplug.c", "-o", lib])
+            env.update(LD_PRELOAD=str(lib), V7_TEST_PRESENT=str(present),
+                       V7_TEST_BLOCKED=str(present.with_name("blocked")))
+        else:
+            args.append("--demo")
+        proc = sp.Popen(args, env=env, stdout=sp.PIPE)
         try:
-            exercise(proc)
+            exercise(proc, present)
         finally:
             if proc.poll() is None:
                 proc.terminate()

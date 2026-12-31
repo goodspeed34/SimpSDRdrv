@@ -2,6 +2,8 @@
 
 Connect one V7 and launch **SimpSDRdrv** (SimpSDRdrv.exe on Windows). The receiver opens in a desktop WebView. You can also open the printed URL in a browser. The driver tunes 40 m, bypasses the attenuator and starts receiving immediately, even with no browser open. It retries automatically after disconnection. Close other SDR programs first. Keep the PC clock synchronized for digital decoding.
 
+If a USB unplug leaves the audio backend stuck, the driver stops the capture process after 750 ms without a complete block during reception. Initial audio startup has a five-second deadline. The tray turns red, receiver controls switch off, and device discovery resumes. Connect the V7 again to resume reception automatically.
+
 ## Desktop and tray
 
 On a desktop, launch without flags. The receiver and the separate decoder WebView use the same HTML and SSE as the browser. All windows share one receiver and one set of decoders.
@@ -105,7 +107,7 @@ cargo build --release
 ./target/release/SimpSDRdrv
 ```
 
-Distribute only **SimpSDRdrv**. This executable contains the four decoder entry points, web interface, firmware and country data. The driver starts one worker per active mode using the same executable. Only the receiver starts workers. Browser connections subscribe to existing streams.
+Distribute only **SimpSDRdrv**. This executable contains the four decoder entry points, web interface, firmware and country data. The driver uses the same executable for a supervised V7 audio input process and one worker per active mode. Only the receiver starts workers. Browser connections subscribe to existing streams.
 
 The plain Cargo executable uses host shared libraries. For a Linux x86-64 AppImage, install squashfs-tools and run `APPIMAGE_RUNTIME=/path/to/type2-runtime packaging/linux.sh` with an XZ-enabled runtime. Ship `target/dist/SimpSDRdrv`. It includes PortAudio, HIDAPI, FFTW and JACK and needs a compatible Linux system with audio libraries and FUSE or AppImage extraction support.
 
@@ -122,6 +124,8 @@ node tests/results.cjs
 node tests/browser.cjs  # optional Linux test with playwright-core and CHROMIUM set to a Chromium executable
 # Optional Linux tray and WebView test with python3-dbus, python3-gi, Xvfb and xdotool
 dbus-run-session -- xvfb-run -a -s '-screen 0 1440x950x24' /usr/bin/python3 tests/desktop.py
+# With USB serial hardware disconnected, simulate a blocked audio read and reconnect
+TEST_UNPLUG=1 dbus-run-session -- xvfb-run -a -s '-screen 0 1440x950x24' /usr/bin/python3 tests/desktop.py
 (cd target/release && python3 ../../engines/tests/signals.py)
 ```
 

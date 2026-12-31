@@ -1493,6 +1493,7 @@
         g.fillStyle = "#93a7bb";
         g.fillText(db + (db === top ? " dBFS" : ""), 5, y(db) + 4);
       }
+      if ($("controls").disabled) return;
       const steps = W < 650 ? 4 : 8;
       for (let i = 0; i <= steps; i++) {
         const x = (W * i) / steps;
@@ -2300,7 +2301,7 @@
           : "Receiving"
         : a[0] === "boot"
           ? "Bootloader"
-          : "Scanning";
+          : "Disconnected";
       $("focus").replaceChildren();
       clearCW();
       clearReports();
@@ -2312,6 +2313,13 @@
       plan = [];
       if (a[0] !== "boot") $("boot").close();
       if (!live) {
+        active = [];
+        decoding = false;
+        $("freq").textContent = "—";
+        $("span").textContent = "";
+        $("cursor").textContent = "";
+        $("pll").hidden = true;
+        for (const b of $("bands").children) b.classList.remove("active");
         $("panels").hidden = true;
         layout();
         controls();

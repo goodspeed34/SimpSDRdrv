@@ -143,8 +143,8 @@ impl Radio {
         Ok(s.trim_end_matches(['\0', '\r', '\n']).to_owned())
     }
 }
-pub struct Audio(Handle);
-impl Drop for Audio {
+pub struct InputStream(Handle);
+impl Drop for InputStream {
     fn drop(&mut self) {
         unsafe {
             if !self.0.is_null() {
@@ -154,7 +154,7 @@ impl Drop for Audio {
         }
     }
 }
-impl Audio {
+impl InputStream {
     pub fn open(rate: u32) -> Result<Self> {
         // Reinitialize after unplug so the device list includes newly attached inputs.
         unsafe {
