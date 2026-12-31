@@ -1,5 +1,6 @@
 // A single bounded event queue isolates all Telnet work from audio capture.
 mod client;
+pub mod report;
 mod spots;
 use crate::web::Hub;
 use client::Client;
@@ -17,6 +18,7 @@ pub enum Event {
     Reset,
     Clear,
     Configure(Config),
+    Report(report::Config),
 }
 #[derive(Clone)]
 pub struct Config {
@@ -73,6 +75,7 @@ struct Server {
     clients: Vec<Client>,
     history: VecDeque<String>,
     extractor: Extractor,
+    reporting: report::Reporting,
     recent: VecDeque<(Instant, String, u32, bool)>,
     total: u64,
     last: String,
@@ -116,8 +119,13 @@ impl Server {
     fn event(&mut self, event: Event) {
         match event {
             Event::Configure(config) => self.configure(config),
-            Event::Reset => self.extractor = Extractor::default(),
+            Event::Report(settings) => self.reporting.configure(settings),
+            Event::Reset => {
+                self.reporting.reset();
+                self.extractor = Extractor::default();
+            }
             Event::Clear => {
+                self.reporting.reset();
                 self.history.clear();
                 self.recent.clear();
                 self.extractor = Extractor::default();
@@ -129,6 +137,7 @@ impl Server {
                     if spot.hz == 0 {
                         continue;
                     }
+                    self.reporting.submit(&spot);
                     if line.starts_with("CW|") {
                         // A repeated call may drift slightly between Vail tracks.
                         let cq = spot.comment.ends_with(" CQ");
@@ -191,13 +200,15 @@ impl Server {
     }
 }
 
-pub fn start(hub: &Hub) -> SyncSender<Event> {
+pub fn start(hub: &Hub, demo: bool) -> SyncSender<Event> {
     let (tx, rx) = mpsc::sync_channel(4096);
     let weak = std::sync::Arc::downgrade(&hub.0);
     thread::spawn(move || {
         let mut server = Server::default();
+        server.reporting.demo = demo;
         server.configure(Config::default());
         let mut previous = String::new();
+        let mut last_report = String::new();
         loop {
             server.pump();
             let status = server.status();
@@ -205,6 +216,14 @@ pub fn start(hub: &Hub) -> SyncSender<Event> {
                 let Some(hub) = weak.upgrade() else { break };
                 Hub(hub).cluster_status(status.clone());
                 previous = status;
+            }
+            let report = server.reporting.status();
+            if report != last_report {
+                let Some(hub) = weak.upgrade() else {
+                    break;
+                };
+                Hub(hub).report_status(report.clone());
+                last_report = report;
             }
             match rx.recv_timeout(Duration::from_millis(25)) {
                 Ok(event) => {

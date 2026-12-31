@@ -53,12 +53,32 @@ async function test() {
       return lines.map((l) => l.trim().split(/\s+/)[0]);
     }
     const before = workers();
+    const openReports = async () => {
+      await main.click('#menus > div > button:text-is("DX Cluster")');
+      await main.click("#reportMenu");
+      await main.waitForSelector("#reportDialog[open]");
+    };
+    await openReports();
+    assert.match(await main.innerText("#reportState"), /Demo mode/);
+    await main.check("#reportPsk");
+    await main.check("#reportWspr");
+    await main.click("#reportApply");
+    await main.waitForSelector("#reportError:not(:empty)");
+    await main.fill("#reportCall", "n0abc");
+    await main.fill("#reportGrid", "fn42ab");
+    await main.click("#reportApply");
+    await main.waitForFunction(() => reportSettings.slice(1, 6).join() === "N0ABC,FN42AB,1,1,1");
     const [cw] = await Promise.all([
       main.waitForEvent("popup"),
       main.click('#focus [data-mode="CW"]'),
     ]);
     const second = await context.newPage();
     await second.goto(url + "#decoder-CW");
+    await second.waitForFunction(() => reportSettings.slice(1, 6).join() === "N0ABC,FN42AB,1,1,1");
+    await openReports();
+    assert.equal(await main.inputValue("#reportGrid"), "FN42AB");
+    await main.click("#reportStop");
+    await second.waitForFunction(() => reportSettings.slice(1, 5).join() === ",,0,0");
     await cw.waitForSelector("#cwFall");
     await cw.evaluate(() => cwChart.reveal(7054500));
     await cw.waitForFunction(() => {

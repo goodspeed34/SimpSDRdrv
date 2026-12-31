@@ -366,10 +366,12 @@
       border: none;
       color: var(--muted);
     }
+    #reportDialog,
     #clusterDialog {
       overflow: auto;
       width: min(520px, 95vw);
     }
+    #reportDialog input[type="checkbox"],
     #clusterDialog input[type="checkbox"] {
       width: auto;
     }
@@ -378,6 +380,7 @@
       overflow-wrap: anywhere;
       color: var(--a);
     }
+    #reportError, #reportFailure,
     #clusterError {
       color: #ffbd79;
     }
@@ -976,6 +979,8 @@
         <div class="menu">
           <button id="clusterToggle">Start cluster</button>
           <button id="clusterMenu">Connection and settings…</button>
+          <hr />
+          <button id="reportMenu">Spot reporting…</button>
         </div>
       </div>
       <div>
@@ -1085,6 +1090,35 @@
       signals. Changes apply immediately.
     </p>
     <form method="dialog"><button>Close</button></form>
+  </dialog>
+  <dialog id="reportDialog">
+    <h2>Spot reporting</h2>
+    <p class="muted">These services publish your callsign, location grid and reception reports. Choose which services may receive live spots for this session.</p>
+    <form id="reportForm">
+      <label>Receiver callsign
+        <input id="reportCall" maxlength="12" autocomplete="off" spellcheck="false" placeholder="K1ABC" />
+      </label>
+      <label>Maidenhead grid
+        <input id="reportGrid" maxlength="6" autocomplete="off" spellcheck="false" placeholder="FN42 or FN42AB" />
+      </label>
+      <hr />
+      <label>PSK Reporter · FT8, FT4 and repeated CW calls
+        <input type="checkbox" id="reportPsk" />
+      </label>
+      <p class="muted" id="pskCount"></p>
+      <label>WSPRnet · WSPR
+        <input type="checkbox" id="reportWspr" />
+      </label>
+      <p class="muted" id="wsprCount"></p>
+      <p id="reportState" role="status"></p>
+      <p id="reportFailure"></p>
+      <p id="reportError" role="alert"></p>
+      <div class="row">
+        <button class="primary" id="reportApply" type="submit">Apply</button>
+        <button type="button" id="reportStop">Stop all reporting</button>
+        <button type="button" class="right" id="reportClose">Close</button>
+      </div>
+    </form>
   </dialog>
   <dialog id="clusterDialog">
     <h2>DX Cluster</h2>
@@ -1621,6 +1655,59 @@
         ? "Stop decoding"
         : "Start decoding";
     }
+    let reportSettings = ["report", "", "", "0", "0", "0", "0"];
+    function reportFields() {
+      $("reportCall").value = reportSettings[1];
+      $("reportGrid").value = reportSettings[2];
+      $("reportPsk").checked = reportSettings[3] === "1";
+      $("reportWspr").checked = reportSettings[4] === "1";
+    }
+    function reportStatus(a) {
+      const changed = reportSettings.slice(1,5).join("|") !== a.slice(1,5).join("|");
+      reportSettings = a;
+      if (changed) reportFields();
+      const psk = a[3] === "1", wspr = a[4] === "1", demo = a[5] === "1";
+      $("reportMenu").textContent = (psk || wspr ? "✓ " : "") + "Spot reporting…";
+      $("reportStop").hidden = !(psk || wspr);
+      $("pskCount").textContent = psk
+        ? (Number(a[7]) || 0) + " queued · " + (a[8] || 0) + " sent by UDP"
+        : "Off · Sends a batch every five minutes or when full.";
+      $("wsprCount").textContent = wspr
+        ? (a[9] || 0) + " confirmed by WSPRnet" : "Off · Uploads after each two-minute decode.";
+      $("reportState").textContent = demo ? "Demo mode · Public uploads blocked."
+        : psk || wspr ? "Enabled for " + a[1] + " · " + a[2] : "Public reporting is off.";
+      const failures = Number(a[6]) + Number(a[10] || 0);
+      $("reportFailure").textContent = failures ? failures + " failed or dropped. " + (a[11] || "") : "";
+    }
+    $("reportMenu").onclick = () => {
+      reportFields();
+      reportStatus(reportSettings);
+      $("reportError").textContent = "";
+      $("reportDialog").showModal();
+    };
+    $("reportClose").onclick = () => $("reportDialog").close();
+    async function setReports(stop) {
+      const call = $("reportCall").value.trim().toUpperCase();
+      const grid = $("reportGrid").value.trim().toUpperCase();
+      const psk = $("reportPsk").checked, wspr = $("reportWspr").checked;
+      $("reportError").textContent = "";
+      try {
+        const value = stop || (!psk && !wspr && !call && !grid) ? "off"
+          : [call, grid, +psk, +wspr].join(" ");
+        const r = await fetch("/report", { method: "POST",
+          headers: {"X-SimpSDR":"1","X-Station":value} });
+        if (r.status === 400) {
+          $("reportError").textContent = "Enter a valid callsign and a four- or six-character Maidenhead grid.";
+          return;
+        }
+        if (!r.ok) throw Error();
+        $("reportDialog").close();
+      } catch {
+        $("reportError").textContent = "Could not update reporting. Check the connection.";
+      }
+    }
+    $("reportForm").onsubmit = (e) => { e.preventDefault(); setReports(false); };
+    $("reportStop").onclick = () => setReports(true);
     let dx = ["cluster", "0", "0", "7300", "SIMPSDR", "0", "0", "", ""];
     function cluster(a) {
       dx = a;
@@ -2308,7 +2395,8 @@
         $("pll").hidden = !a[1];
         $("pll").textContent = "PLL " + a[1].toLowerCase();
         $("pll").className = a[1] === "Locked" ? "" : "warn";
-      } else if (a[0] === "cluster") cluster(a);
+      } else if (a[0] === "report") reportStatus(a);
+      else if (a[0] === "cluster") cluster(a);
       else if (a[0] === "spy") spy(a);
       else if (a[0] === "detail") {
         if (decoderWindow) detail(a[1], a[2].split(",").map(Number));

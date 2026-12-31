@@ -299,7 +299,7 @@ fn main() -> std::io::Result<()> {
     let demo = std::env::args().any(|x| x == "--demo");
     let worker = hub.clone();
     web::serve(hub, tx, move || {
-        worker.start_cluster();
+        worker.start_cluster(demo);
         thread::spawn(move || run(worker, rx, demo));
     })
 }

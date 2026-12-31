@@ -13,6 +13,7 @@ pub struct Data {
     state: String,
     spy: String,
     cluster: String,
+    report: String,
     spots: Option<SyncSender<cluster::Event>>,
     pll: String,
     history: VecDeque<String>,
@@ -36,8 +37,8 @@ impl Hub {
             )
         });
     }
-    pub fn start_cluster(&self) {
-        let tx = cluster::start(self);
+    pub fn start_cluster(&self, demo: bool) {
+        let tx = cluster::start(self, demo);
         self.0.lock().unwrap().spots = Some(tx);
     }
     pub fn cluster_event(&self, event: cluster::Event) -> bool {
@@ -47,6 +48,11 @@ impl Hub {
             .spots
             .as_ref()
             .is_some_and(|tx| tx.try_send(event).is_ok())
+    }
+    pub fn report_status(&self, status: String) {
+        let mut d = self.0.lock().unwrap();
+        d.report = status.clone();
+        d.clients.retain(|c| c.try_send(status.clone()).is_ok());
     }
     pub fn cluster_status(&self, status: String) {
         let mut d = self.0.lock().unwrap();
@@ -159,6 +165,17 @@ fn route(headers: &str, host: &str, tx: &SyncSender<Action>, hub: &Hub) -> u16 {
             {
                 return 403;
             }
+            if first == "POST /report HTTP/1.1" {
+                let Some(settings) = field("X-Station").and_then(cluster::report::Config::parse)
+                else {
+                    return 400;
+                };
+                return if hub.cluster_event(cluster::Event::Report(settings)) {
+                    204
+                } else {
+                    503
+                };
+            }
             if let Some(value) = first
                 .strip_prefix("POST /cluster/")
                 .and_then(|s| s.strip_suffix(" HTTP/1.1"))
@@ -263,6 +280,9 @@ fn handle(
             let history = {
                 let mut d = hub.0.lock().unwrap();
                 let mut initial = vec![d.state.clone(), format!("pll|{}", d.pll)];
+                if !d.report.is_empty() {
+                    initial.push(d.report.clone());
+                }
                 if !d.cluster.is_empty() {
                     initial.push(d.cluster.clone());
                 }

@@ -5,6 +5,20 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+pub(super) fn grid(s: &str) -> bool {
+    matches!(
+        s.as_bytes(),
+        [b'A'..=b'R', b'A'..=b'R', b'0'..=b'9', b'0'..=b'9']
+            | [
+                b'A'..=b'R',
+                b'A'..=b'R',
+                b'0'..=b'9',
+                b'0'..=b'9',
+                b'A'..=b'X',
+                b'A'..=b'X'
+            ]
+    )
+}
 pub(super) fn valid_call(call: &str) -> bool {
     if !(3..=12).contains(&call.len())
         || call
@@ -37,12 +51,17 @@ pub(super) fn valid_call(call: &str) -> bool {
     })
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct Spot {
     pub call: String,
     pub hz: u32,
     pub comment: String,
     pub utc: u64,
+    pub mode: &'static str,
+    pub role: &'static str,
+    pub locator: String,
+    pub snr: i8,
+    pub wspr: Option<(f32, i32, u8)>,
 }
 fn now() -> u64 {
     SystemTime::now()
@@ -68,6 +87,12 @@ impl Spot {
 fn digital(fields: &[&str]) -> Option<Spot> {
     let [mode, "MSG", freq, snr, _, message, ref rest @ ..] = *fields else {
         return None;
+    };
+    let mode = match mode {
+        "FT8" => "FT8",
+        "FT4" => "FT4",
+        "WSPR" => "WSPR",
+        _ => return None,
     };
     let message = message.to_ascii_uppercase();
     let mut words = message.split_whitespace();
@@ -106,7 +131,30 @@ fn digital(fields: &[&str]) -> Option<Spot> {
     let info = info.replace(|c: char| !c.is_ascii_graphic(), " ");
     let unit = if mode == "WSPR" { " dBm" } else { "" };
     let comment = format!("{mode} {db:.0} dB {role}{info}{unit}");
+    let locator = message
+        .split_whitespace()
+        .skip_while(|s| s.trim_matches(['<', '>']) != call)
+        .nth(1)
+        .filter(|v| *v != "RR73" && grid(v))
+        .unwrap_or("")
+        .to_owned();
+    let wspr = (|| {
+        if mode != "WSPR" || rest.first()?.parse::<u64>().ok()? == 0 {
+            return None;
+        }
+        let dt = fields[4].parse::<f32>().ok()?;
+        let power = message.split_whitespace().nth(2)?.parse::<u8>().ok()?;
+        if !dt.is_finite() || power > 60 {
+            return None;
+        }
+        Some((dt, rest.get(1)?.parse().ok()?, power))
+    })();
     Some(Spot {
+        mode,
+        role: "",
+        snr: db.round() as i8,
+        locator,
+        wspr,
         call: call.into(),
         hz: freq.parse().ok()?,
         comment,
@@ -141,8 +189,13 @@ impl Track {
         }
     }
 }
-fn cw(call: String, hz: u32, db: i32, wpm: u32, role: &str) -> Spot {
+fn cw(call: String, hz: u32, db: i32, wpm: u32, role: &'static str) -> Spot {
     Spot {
+        mode: "CW",
+        role,
+        snr: db.clamp(-128, 127) as i8,
+        locator: String::new(),
+        wspr: None,
         call,
         hz,
         comment: format!("CW {db} dB {wpm} WPM {role}"),

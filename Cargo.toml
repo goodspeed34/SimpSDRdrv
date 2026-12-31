@@ -5,6 +5,8 @@ edition = "2024"
 
 [dependencies]
 rustfft = "6.4.1"
+time = { version = "0.3", default-features = false }
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"

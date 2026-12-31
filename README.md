@@ -27,15 +27,23 @@ The server implements SpyServer 2.0 I/Q streaming at the V7 capture rate in UInt
 SimpSDRdrv starts a read-only Telnet DX cluster at **127.0.0.1:7300**. Add that host and port to your logger, connect and enter your callsign at the prompt. No password is needed. Live spots start immediately. Click **DX Cluster** in the status bar to see the endpoint, connection count, spot count and latest spot.
 
 - The driver combines the shared Vail CW stream with FT8, FT4 and WSPR. It feeds all connected clients regardless of the selected display or CQ filter. Digital spots identify the transmitting call in directed exchanges and use the UTC slot time. Reports without a recognizable sender are skipped. CW calls are estimates. Repeats within 20 Hz and 10 seconds are combined unless a new CQ is detected.
-- **DX Cluster → Connection and settings** changes the spotter ID (default `SIMPSDR`) and TCP port for the session. Changing port or network scope disconnects clients. For a logger on a trusted LAN, enable **Allow connections from other computers** and connect using the receiver computer's IPv4 address. This opens an unencrypted, unauthenticated feed on all IPv4 interfaces. No spot upload, public upstream connection, or remote tuning is enabled.
+- **DX Cluster → Connection and settings** changes the spotter ID (default `SIMPSDR`) and TCP port for the session. Changing port or network scope disconnects clients. For a logger on a trusted LAN, enable **Allow connections from other computers** and connect using the receiver computer's IPv4 address. This opens an unencrypted, unauthenticated feed on all IPv4 interfaces. Public reporting has its own switches. Telnet clients cannot tune or submit spots.
 - Up to 16 clients may log in. `SH/DX 20` returns the 20 newest spots from a 500-spot history. `SET/NODX` pauses live delivery for that client, `SET/DX` resumes it and `BYE` disconnects. Retuning or stopping the listener keeps history. **Skimmer → Clear activity** clears it.
 - The feed works with all browser windows closed.
+
+## Report spots online
+
+Open **DX Cluster → Spot reporting…**. Enter your receiver callsign and four- or six-character Maidenhead locator. Check either service or both and click **Apply**. These settings are shared by all browser windows for this driver session. Both services start off. Demo mode blocks public uploads.
+
+- **PSK Reporter** receives FT8, FT4 and CW via [IPFIX over UDP](https://pskreporter.info/pskdev.html) on port 4739. A CW call must repeat within 90 seconds and 20 Hz with at least one CQ, TEST, QRZ or DE indication. Each sender is reported at most once per band per five minutes. Packets go out every five minutes or when full. The sent count tracks local UDP sends. There is no delivery acknowledgment.
+- **WSPRnet** receives standard WSPR spots with callsign, locator and power over HTTPS using the [WSJT-X report fields](https://github.com/WSJTX/wsjtx/blob/master/Network/wsprnet.cpp). The dialog counts positive server confirmations. Each station is submitted once per two-minute slot.
+- Reports disclose the receiving callsign and locator as well as decoded station data. Uploads continue with all browser windows closed and the Telnet listener stopped. Only new spots are eligible. **Stop all reporting** clears the session settings. Changing settings or exiting discards queued reports and resets counters. An upload in progress may finish. Check the dialog for dropped or failed reports.
 
 ## Using the receiver
 
 The main spectrum uses a fixed vertical scale. Select **Scale** to change the upper limit. The blue shading marks the nominal CW range. Green, violet and amber mark FT8, FT4 and WSPR. Point to a trace to read the frequency.
 
-Click **CW**, **FT8**, **FT4** or **WSPR** to open a separate browser window. You can also open `/#decoder-CW` directly, replacing CW with the desired mode. Closing a page leaves reception, decoding and both network services running.
+Click **CW**, **FT8**, **FT4** or **WSPR** to open a separate browser window. You can also open `/#decoder-CW` directly, replacing CW with the desired mode. Closing a page leaves reception, decoding and enabled network services running.
 
 ### CW skimmer
 
@@ -81,7 +89,7 @@ The embedded v7.uf2 comes from the local SimpSDRfw_v7/build/simpsdr.uf2 bench bu
 
 ## Build and run
 
-Use stable Rust, GNU Make, a GNU-compatible C compiler with pthreads and pkg-config. Debian/Ubuntu packages include `build-essential pkg-config portaudio19-dev libhidapi-dev libfftw3-dev`.
+Use stable Rust, GNU Make, a GNU-compatible C compiler with pthreads and pkg-config. Debian/Ubuntu packages include `build-essential cmake pkg-config portaudio19-dev libhidapi-dev libfftw3-dev`.
 
 ```sh
 cargo build --release
