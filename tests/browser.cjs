@@ -128,6 +128,14 @@ async function test() {
         () => locked?.confirmed && Math.abs(locked.freq - 7029500) < 10,
       );
     await main.waitForSelector(".marker.locked");
+    const carrier = main.locator(".marker.locked");
+    assert.equal(await carrier.textContent(), "");
+    assert.equal(await carrier.getAttribute("title"), "CW carrier");
+    await main.evaluate(() =>
+      decode("CW|TEXT|7|7029500|17|21|CQ CQ DE K1ABC K1ABC K".split("|")),
+    );
+    assert.equal(await carrier.textContent(), "K1ABC");
+    assert.equal(await carrier.getAttribute("title"), "K1ABC · 21 WPM");
     const checkMarker = async () => {
       const marker = await main.locator(".marker.locked").boundingBox();
       const scope = await main.locator("#scope").boundingBox();
