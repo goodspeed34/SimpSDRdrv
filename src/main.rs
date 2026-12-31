@@ -1,3 +1,5 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 mod balance;
 mod boot;
 mod capture;
@@ -447,6 +449,18 @@ fn run(hub: Hub, rx: Receiver<Action>, demo: bool) {
 fn main() -> std::io::Result<()> {
     native::dispatch();
     capture::dispatch();
+    #[cfg(windows)]
+    if std::env::args().any(|arg| matches!(arg.as_str(), "--headless" | "--browser")) {
+        // Reuse a calling terminal for the URL and diagnostics. Never create
+        // a console, or replace redirected handles used by scripts.
+        use std::os::windows::io::AsRawHandle;
+        if std::io::stdout().as_raw_handle().is_null() {
+            unsafe extern "system" {
+                fn AttachConsole(process_id: u32) -> i32;
+            }
+            unsafe { AttachConsole(u32::MAX) };
+        }
+    }
     let (tx, rx) = mpsc::sync_channel(8);
     let hub = Hub(Arc::new(Mutex::new(Default::default())));
     let demo = std::env::args().any(|x| x == "--demo");
