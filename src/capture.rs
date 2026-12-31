@@ -42,7 +42,8 @@ fn capture(rate: u32) -> Result<()> {
     let mut bytes = vec![0u8; samples.len() * 4];
     let mut pipe = std::io::stdout().lock();
     loop {
-        input.read(&mut samples)?;
+        let overflow = input.read(&mut samples)?;
+        pipe.write_all(&[overflow as u8]).map_err(|_| LOST)?;
         for (out, value) in bytes.chunks_exact_mut(4).zip(&samples) {
             out.copy_from_slice(&value.to_ne_bytes());
         }
@@ -76,7 +77,7 @@ impl Audio {
         let (tx, blocks) = mpsc::sync_channel(10);
         thread::spawn(move || {
             loop {
-                let mut block = vec![0u8; rate as usize / 50 * 4];
+                let mut block = vec![0u8; rate as usize / 50 * 4 + 1];
                 if pipe.read_exact(&mut block).is_err() || tx.send(block).is_err() {
                     break;
                 }
@@ -88,7 +89,7 @@ impl Audio {
             first: true,
         })
     }
-    pub fn read(&mut self, iq: &mut [f32]) -> Result<()> {
+    pub fn read(&mut self, iq: &mut [f32]) -> Result<bool> {
         let timeout = if self.first {
             START_TIMEOUT
         } else {
@@ -100,10 +101,10 @@ impl Audio {
             RecvTimeoutError::Disconnected => LOST,
         })?;
         self.first = false;
-        for (sample, b) in iq.iter_mut().zip(block.chunks_exact(4)) {
+        for (sample, b) in iq.iter_mut().zip(block[1..].chunks_exact(4)) {
             *sample = f32::from_ne_bytes(b.try_into().unwrap());
         }
-        Ok(())
+        Ok(block[0] != 0)
     }
 }
 impl Drop for Audio {

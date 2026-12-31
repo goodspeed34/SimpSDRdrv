@@ -204,10 +204,11 @@ impl InputStream {
             )
         }
     }
-    pub fn read(&self, b: &mut [f32]) -> Result<()> {
+    pub fn read(&self, b: &mut [f32]) -> Result<bool> {
         // paFloat32, interleaved stereo. An overflow still supplies a complete buffer.
         match unsafe { Pa_ReadStream(self.0, b.as_mut_ptr().cast(), (b.len() / 2) as c_ulong) } {
-            0 | -9981 => Ok(()),
+            0 => Ok(false),
+            -9981 => Ok(true),
             _ => Err("Audio stopped. Reconnecting…"),
         }
     }

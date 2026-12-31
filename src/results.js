@@ -1,6 +1,7 @@
 // WSJT-X receive panes. Each line is one selectable, fixed-width record.
 const reports = [],
   entities = new Map(),
+  regions = new Map(),
   rx = { FT8: 1500, FT4: 1500 };
 const pad = (value, width) => String(value).padStart(width);
 const bandName = () =>
@@ -12,15 +13,20 @@ function readCountries(data) {
     const name = fields[0].trim().replace(/^United States$/, "U.S.A.");
     for (const token of fields[8].split(",")) {
       const prefix = token.trim().match(/^=?[A-Z0-9/]+/)?.[0];
-      if (prefix) entities.set(prefix, name);
+      if (prefix) {
+        entities.set(prefix, name);
+        const zone = token.match(/\((\d+)\)/)?.[1] || fields[1].trim();
+        const continent = token.match(/\{([A-Z]+)\}/)?.[1] || fields[3].trim();
+        regions.set(prefix, name + " · " + continent + " · CQ " + zone);
+      }
     }
   }
 }
-function entity(call) {
+function entity(call, db = entities) {
   if (!call) return "";
-  if (entities.has("=" + call)) return entities.get("=" + call);
+  if (db.has("=" + call)) return db.get("=" + call);
   for (let i = call.length; i; i--) {
-    const name = entities.get(call.slice(0, i));
+    const name = db.get(call.slice(0, i));
     if (name) return name;
   }
   return "";
@@ -99,6 +105,20 @@ function listen(freq) {
   filterMessages();
   renderDetail();
 }
+function senderOf(r) {
+  const words = r.text.toUpperCase().replace(/[<>]/g, "").split(/\s+/);
+  const candidates =
+    r.mode === "WSPR"
+      ? words.slice(0, 1)
+      : words.slice(1, words[0] === "CQ" ? 3 : 2);
+  return (
+    candidates.find(
+      (w) =>
+        /^(?=.{3,12}$)[A-Z0-9/]*[0-9][A-Z]+(?:\/[A-Z0-9]+)?$/.test(w) &&
+        w !== "RR73",
+    ) || ""
+  );
+}
 function filterMessages() {
   if (!decoderWindow || selected === "CW" || !plan.length) return;
   const wspr = selected === "WSPR";
@@ -112,8 +132,12 @@ function filterMessages() {
   const me = $("myCall").value.trim().toUpperCase();
   const rows = [[], []];
   let previous;
+  const decoded = new Set();
   for (const r of reports) {
     if (r.mode !== selected || r.dial !== modeDial(selected)) continue;
+    const key = r.text + "|" + Math.round(r.freq / 10);
+    if ($("hideDup").checked && decoded.has(key)) continue;
+    decoded.add(key);
     const time = new Date(r.slot)
       .toISOString()
       .slice(11, 19)
@@ -122,9 +146,7 @@ function filterMessages() {
     const words = r.text.split(/\s+/);
     const cq = words[0] === "CQ" || words[0] === "QRZ";
     const mine = me && words.some((w) => w.replace(/[<>]/g, "") === me);
-    const call = words
-      .slice(1)
-      .find((w) => /[0-9]/.test(w) && /[A-Z]$/.test(w));
+    const call = senderOf(r);
     const line = wspr
       ? wsprLine(r, time)
       : time +
@@ -173,15 +195,18 @@ function clearReports() {
   $("digital").replaceChildren();
   $("rxLines").replaceChildren();
 }
-if (decoderWindow) {
+if (typeof fetch !== "undefined") {
   fetch("/cty.dat")
     .then((r) => r.text())
     .then((t) => {
       readCountries(t);
       filterMessages();
+      markers();
     })
     .catch(() => {});
-  for (const id of ["myCall", "grid", "cqOnly", "separators"]) {
+}
+if (decoderWindow) {
+  for (const id of ["myCall", "grid", "cqOnly", "separators", "hideDup"]) {
     const field = $(id);
     const key = "simpsdr." + id;
     const prop = field.type === "checkbox" ? "checked" : "value";

@@ -2,7 +2,26 @@
 
 Linux x86-64, 2026-12-31. Review started at a6fe162. This covers the receiver lifecycle, decoder adapters and queues, web and cluster state, local network services, tests and Linux packaging. The recordings and individual station messages stay local.
 
-## Findings
+## Follow-up after receiver and decoder changes
+
+The tables below describe the earlier baseline. The new decoder was checked with the same five recordings and the two-slot comparison command at the end of this document. Totals count distinct payloads per slot. Results on these ten slots do not establish general decoder sensitivity or a false-positive rate.
+
+| Center Hz | Start phase ms | Embedded | Shared | jt9 |
+| ---: | ---: | ---: | ---: | ---: |
+| 21038000 | 2504 | 36 | 36 | 43 |
+| 14040000 | 13152 | 29 | 29 | 34 |
+| 21038000 | 9242 | 26 | 26 | 38 |
+| 21038000 | 4573 | 18 | 18 | 25 |
+| 14038800 | 1000 | 16 | 16 | 25 |
+| **Total** | | **125** | **125** | **165** |
+
+The earlier embedded total was 113. With the deeper search, cancellation and drift trials enabled, a separate accelerated 173.50-second replay at 14.040 MHz produced 162 FT8 events and 14 FT4 events, compared with 140 and 14 previously. This whole-recording test counts decode events, including repeated payloads. A separate signal fixture verified rejection of an out-of-span CW station and its lock request.
+
+The Linux package passed the headless browser, desktop and services tests. Independent FFmpeg inspection of stereo WAV and FLAC demo captures found the expected −12.5 kHz carrier in both files. The FLAC integrity check passed. The listening stream measured 650 Hz with a 650 Hz pitch setting. Hamlib rigctl read and set the center. A local UDP listener received the WSJT-X heartbeat. A local Telnet test checked the Aggregator greeting, CW limits and mode filter.
+
+A simulated V7 with isolated device nodes verified a stalled read, red tray state and automatic reconnection. A separate restart restored the tuned center, station options and display data. No test published spots. Official RBN Aggregator interoperability, live NTP offset checks, end-to-end third-party logging software, real hardware calibration, Windows and macOS remain unverified for this revision.
+
+## Earlier findings
 
 - **High, fixed.** A crowded 20-second IQ segment took 26.7 seconds to process with a fixed Vail search budget. Live CW now measures processing time excluding input waits and adjusts search depth every 16 frames. A first attempt still ran 1.45 seconds late over a minute. The 128 frequency slices each reserved extra work for new channels. Scaling that reserve too brought the same minute within the test deadline. Reduced search depth can miss weak stations on an overloaded machine.
 - **High, fixed.** One stalled worker previously reset every decoder and interrupted long digital slots. Each mode now owns its result queue. The receiver delivers each block to the other modes and replaces the failed worker alone. A failed replacement launch still falls back to rebuilding the group. Killing CW and then FT8 in the packaged demo confirmed that only the affected PID changed each time. The new CW worker acknowledged the original pin.

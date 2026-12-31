@@ -15,6 +15,10 @@ use std::{
 
 pub enum Event {
     Decode(String),
+    History(SyncSender<String>),
+    Limits(u32, u32),
+    Aggregator(String),
+    Disconnect(String),
     Reset,
     Clear,
     Configure(Config),
@@ -73,6 +77,11 @@ struct Server {
     config: Config,
     listener: Option<TcpListener>,
     clients: Vec<Client>,
+    limits: (u32, u32),
+    aggregator: Option<TcpListener>,
+    rbn_call: String,
+    rbn_grid: String,
+    rbn_error: String,
     history: VecDeque<String>,
     extractor: Extractor,
     reporting: report::Reporting,
@@ -86,7 +95,7 @@ impl Server {
         self.error.clear();
         if !next.enabled {
             self.listener = None;
-            self.clients.clear();
+            self.clients.retain(|c| c.aggregator);
         } else if self.listener.is_none()
             || next.port != self.config.port
             || next.lan != self.config.lan
@@ -112,15 +121,47 @@ impl Server {
                     }
                 }
             }
-            self.clients.clear();
+            self.clients.retain(|c| c.aggregator);
         }
         self.config = next;
     }
     fn event(&mut self, event: Event) {
         match event {
+            Event::Limits(lo, hi) => {
+                self.limits = (lo, hi);
+            }
+            Event::Disconnect(name) => self.clients.retain(|c| c.name != name),
+            Event::Aggregator(identity) => {
+                self.clients.retain(|c| !c.aggregator);
+                self.aggregator = None;
+                self.rbn_error.clear();
+                self.rbn_call.clear();
+                self.rbn_grid.clear();
+                if let Some((call, grid)) = identity.split_once(' ')
+                    && spots::valid_call(call)
+                    && spots::grid(grid)
+                {
+                    if self.reporting.demo {
+                        self.rbn_error = "Unavailable in demo mode".into();
+                    } else if let Ok(s) = TcpListener::bind(("127.0.0.1", 7301)).and_then(|s| {
+                        s.set_nonblocking(true)?;
+                        Ok(s)
+                    }) {
+                        self.aggregator = Some(s);
+                        self.rbn_call = call.into();
+                        self.rbn_grid = grid.into();
+                    } else {
+                        self.rbn_error = "Port 7301 unavailable".into();
+                    }
+                }
+            }
+            Event::History(tx) => {
+                let _ = tx.try_send(self.history.iter().rev().cloned().collect());
+            }
             Event::Configure(config) => self.configure(config),
             Event::Report(settings) => self.reporting.configure(settings),
             Event::Reset => {
+                self.limits = (0, 0);
                 self.reporting.reset();
                 self.extractor = Extractor::default();
             }
@@ -163,8 +204,12 @@ impl Server {
                     self.last = text.trim_end().to_owned();
                     self.total += 1;
                     for client in &mut self.clients {
-                        if client.active && client.live {
-                            client.queue(&text);
+                        if client.active && client.live && client.accepts(&text) {
+                            if client.aggregator {
+                                client.queue(&spot.format(&self.rbn_call));
+                            } else {
+                                client.queue(&text);
+                            }
                         }
                     }
                     if self.history.len() == 500 {
@@ -183,11 +228,22 @@ impl Server {
         {
             self.clients.push(Client::new(socket));
         }
-        self.clients.retain_mut(|c| c.pump(&self.history));
+        if let Some(s) = &self.aggregator
+            && let Ok((socket, _)) = s.accept()
+            && self.clients.len() < 16
+            && socket.set_nonblocking(true).is_ok()
+        {
+            self.clients
+                .push(Client::aggregator(socket, &self.rbn_call, &self.rbn_grid));
+        }
+        self.clients.retain_mut(|c| {
+            c.limits = self.limits;
+            c.pump(&self.history)
+        });
     }
     fn status(&self) -> String {
         format!(
-            "cluster|{}|{}|{}|{}|{}|{}|{}|{}",
+            "cluster|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
             self.listener.is_some() as u8,
             self.config.lan as u8,
             self.config.port,
@@ -195,7 +251,16 @@ impl Server {
             self.clients.iter().filter(|c| c.active).count(),
             self.total,
             self.error,
-            self.last
+            self.last,
+            self.rbn_call,
+            self.rbn_grid,
+            self.rbn_error,
+            self.clients
+                .iter()
+                .filter(|c| c.active)
+                .map(|c| format!("{}{}", c.name, if c.aggregator { " (RBN)" } else { "" }))
+                .collect::<Vec<_>>()
+                .join(",")
         )
     }
 }
@@ -254,6 +319,49 @@ mod tests {
         line
     }
 
+    #[test]
+    fn aggregator_limits_and_cw_filter() {
+        let mut server = Server {
+            aggregator: Some(TcpListener::bind("127.0.0.1:0").unwrap()),
+            rbn_call: "N0ABC".into(),
+            rbn_grid: "FN42".into(),
+            ..Default::default()
+        };
+        let s = server.aggregator.as_ref().unwrap();
+        s.set_nonblocking(true).unwrap();
+        let socket = TcpStream::connect(s.local_addr().unwrap()).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let mut client = BufReader::new(socket);
+        server.event(Event::Limits(7000000, 7040000));
+        server.pump();
+        client
+            .get_mut()
+            .write_all(b"N0TEST\r\nSKIMMER/SETT\r\n")
+            .unwrap();
+        for _ in 0..5 {
+            server.pump();
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(receive(&mut client).contains("SimpSDRdrv"));
+        assert!(receive(&mut client).contains("N0ABC (FN42)"));
+        for _ in 0..3 {
+            receive(&mut client);
+        }
+        assert!(receive(&mut client).contains("7000.0-7040.0"));
+        receive(&mut client);
+        server.event(Event::Decode(
+            "FT8|MSG|7075197|-3|0|CQ F5RXL IN94|1700000010000|0".into(),
+        ));
+        server.event(Event::Decode(
+            "CW|TEXT|7|7005100|12|24|CQ CQ DE K1ABC ".into(),
+        ));
+        server.pump();
+        assert!(receive(&mut client).contains("K1ABC"));
+        server.event(Event::Disconnect("N0TEST".into()));
+        assert!(server.clients.is_empty());
+    }
     #[test]
     fn transmitters_and_fragments() {
         let mut server = Server::default();

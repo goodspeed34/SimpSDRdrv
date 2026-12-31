@@ -1,12 +1,18 @@
+mod balance;
 mod boot;
 mod capture;
 mod cluster;
 mod cw;
 mod desktop;
 mod device;
+mod flac;
 mod instance;
+mod links;
+mod listen;
 mod native;
 mod pll;
+mod record;
+mod settings;
 mod skim;
 mod spy;
 mod web;
@@ -25,6 +31,7 @@ use web::Hub;
 #[derive(Debug, PartialEq)]
 enum Action {
     Tune(u32),
+    Record(u32),
     Relock,
     Clear,
     Pin(u32),
@@ -51,6 +58,7 @@ fn parse(s: &str) -> Option<Action> {
     match key {
         "clear" if n == 1 => Some(Action::Clear),
         "pin" if n <= 90100000 => Some(Action::Pin(n)),
+        "record" if n <= 2 => Some(Action::Record(n)),
         "server" if n <= 1 => Some(Action::Server(n != 0)),
         "control" if n <= 1 => Some(Action::Control(n != 0)),
         "skim" if n <= 1 => Some(Action::Skim(n != 0)),
@@ -67,6 +75,9 @@ struct Settings {
     filter: u32,
     tenth_ppm: i32,
     skim: bool,
+    // Keep SpyServer preferences through a USB outage, only for this run.
+    server: bool,
+    remote: bool,
 }
 fn configure(r: &Radio, prefs: &Settings, lo: u32, reset: bool) -> Result<u32> {
     let rate = pll::tune(|cmd| r.ask(cmd), lo, reset)?;
@@ -86,7 +97,15 @@ fn configure(r: &Radio, prefs: &Settings, lo: u32, reset: bool) -> Result<u32> {
 }
 fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Action>) -> Result<()> {
     let mut server = spy::Server::default();
-    server.publish(hub, "");
+    let mut handled = None;
+    let mut recording = 0;
+    let mut losses = 0u64;
+    let mut restarts = 0u64;
+    let mut relocks = 0u64;
+    server.control(prefs.remote, hub);
+    if prefs.server {
+        server.start(true, hub);
+    }
     loop {
         let lo = (prefs.hz as f64 / (1. + prefs.tenth_ppm as f64 / 1e7))
             .round()
@@ -96,6 +115,13 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
         } else {
             96000
         };
+
+        let mut balance = balance::Balance::default();
+        let mut reference = balance::Reference::default();
+        let mut options = hub.0.lock().unwrap().options.clone();
+        let mut drift = None;
+        let mut reference_ticks = 0;
+        let mut backlog = 0;
         let cw = skim::cw_span(prefs.hz, rate);
         let mut skim = Skim::new(prefs.hz, rate, prefs.skim);
         let mut audio = if r.is_some() {
@@ -103,6 +129,8 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
         } else {
             None
         };
+        let mut recorder = (recording != 0)
+            .then(|| record::Recorder::start(hub.clone(), prefs.hz, rate, recording == 2));
         let mut iq = vec![0.; rate as usize / 50];
         let mut chart = cw::Waterfall::new(rate);
         let mut monitor = pll::Monitor::default();
@@ -111,15 +139,60 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
         let mut tick = 0u64;
         let mut next = Instant::now();
         loop {
+            if blocks.is_multiple_of(50) {
+                let next = hub.0.lock().unwrap().options.clone();
+                if options.reference != next.reference {
+                    reference = Default::default();
+                    reference_ticks = 0;
+                    drift = None;
+                }
+                options = next;
+                let minute = time::OffsetDateTime::now_utc().unix_timestamp() / 60;
+                if handled != Some(minute)
+                    && !server.remote()
+                    && let Some((_, b)) = options
+                        .schedule
+                        .iter()
+                        .find(|(m, _)| i64::from(*m) == minute % 1440)
+                {
+                    handled = Some(minute);
+                    let i = [40, 20, 15, 10].iter().position(|v| v == b).unwrap();
+                    if prefs.hz != BANDS[i][0] {
+                        prefs.hz = BANDS[i][0];
+                        prefs.filter = 0;
+                        break;
+                    }
+                }
+            }
             match rx.try_recv() {
+                Ok(Action::Record(on)) if on != recording => {
+                    recording = on;
+                    if let Some(w) = recorder.take() {
+                        w.finish();
+                    }
+                    if on != 0 {
+                        recorder = Some(record::Recorder::start(
+                            hub.clone(),
+                            prefs.hz,
+                            rate,
+                            recording == 2,
+                        ));
+                    }
+                }
                 Ok(Action::Pin(hz)) if hz == 0 || cw.contains(&hz) => skim.pin = hz,
                 Ok(Action::Clear) => {
                     skim.pin = 0;
                     hub.activity("clear".into());
                 }
                 Ok(Action::Relock) => reset = true,
-                Ok(Action::Server(on)) => server.start(on, hub),
-                Ok(Action::Control(on)) => server.control(on, hub),
+                Ok(Action::Server(on)) => {
+                    prefs.server = on;
+                    server.start(on, hub);
+                }
+                Ok(Action::Control(on)) => {
+                    prefs.remote = on;
+                    server.control(on, hub);
+                }
                 Ok(Action::Skim(on)) if prefs.skim != on => {
                     drop(skim);
                     prefs.skim = on;
@@ -147,7 +220,9 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
                 _ => {}
             }
             if let Some(audio) = &mut audio {
-                audio.read(&mut iq)?;
+                if audio.read(&mut iq)? {
+                    losses += 1;
+                }
                 if tick == 0 {
                     hub.pll("Locked");
                 }
@@ -161,6 +236,28 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
                 next += Duration::from_millis(10);
                 thread::sleep(next.saturating_duration_since(Instant::now()));
             }
+            if recorder.as_ref().is_some_and(|w| !w.push(&iq)) {
+                recorder.take().unwrap().finish();
+                recording = 0;
+                hub.status(
+                    "record|0|Recording stopped · Check disk space and write speed|0".into(),
+                );
+            }
+            if options.iq {
+                balance.correct(&mut iq);
+            }
+            if options.reference.abs_diff(prefs.hz) < rate / 2 {
+                let sample =
+                    reference.measure(&iq, options.reference as i32 - prefs.hz as i32, rate);
+                reference_ticks += 1;
+                if reference_ticks == 100 {
+                    reference_ticks = 0;
+                    drift = sample;
+                }
+            }
+            if skim.pin != 0 {
+                hub.sound(&iq, skim.pin as i32 - prefs.hz as i32, rate);
+            }
             if let Some(hz) = server.pump(hub, prefs.hz, rate, &iq) {
                 prefs.hz = hz;
                 prefs.filter = 0;
@@ -168,7 +265,11 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
             }
             // An overloaded decoder must not tear down the USB stream or SpyServer.
             if let Err(mode) = skim.process(&iq) {
-                eprintln!("{} decoder stalled. Restarting…", skim::MODES[mode]);
+                restarts += 1;
+                settings::log(&format!(
+                    "{} decoder stalled. Restarting",
+                    skim::MODES[mode]
+                ));
                 if let Err(err) = skim.restart(mode, prefs.hz, rate) {
                     eprintln!("Decoder launch failed: {err}");
                     drop(skim);
@@ -181,10 +282,25 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
             }
             tick += 1;
             chart.push(&iq);
-            if prefs.skim && !cw.is_empty() && tick.is_multiple_of(3) && hub.cw_active() {
+            if tick.is_multiple_of(3) && hub.cw_active() {
                 hub.cw_column(chart.column(prefs.hz));
             }
+            backlog = backlog.max(skim.backlog());
+            if tick == 1 || tick.is_multiple_of(100) {
+                let d = hub.0.lock().unwrap();
+                let (viewers, listeners) = (d.clients.len(), d.listeners.len());
+                drop(d);
+                hub.status(format!(
+                    "health|{losses}|{backlog}|{restarts}|{relocks}|{viewers}|{listeners}|{}",
+                    drift.map(|x| format!("{x:+.2}")).unwrap_or_default()
+                ));
+                backlog = 0;
+            }
             if tick == 1 {
+                if r.is_some() {
+                    prefs.persist();
+                }
+                hub.link(links::Event::Tune(prefs.hz, rate, prefs.skim));
                 let mode = if r.is_some() { "live" } else { "demo" };
                 hub.session(format!(
                     "{mode}|{}|{rate}|{}|{}|{}|{}|{}|{},{}|{}",
@@ -203,7 +319,15 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
                     u8::from(prefs.skim)
                 ));
             }
+            if (tick == 1 || tick.is_multiple_of(100))
+                && skim.modes.split_whitespace().any(|m| m == "CW")
+            {
+                hub.cluster_event(cluster::Event::Limits(cw.start, cw.end));
+            }
             for line in skim.lines() {
+                if options.udp != 0 && line.contains("|MSG|") {
+                    hub.link(links::Event::Decode(line.clone()));
+                }
                 hub.activity(line);
             }
             if tick.is_multiple_of(6) {
@@ -224,6 +348,8 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
                     }
                 }
                 if reset {
+                    relocks += 1;
+                    settings::log("PLL relocking");
                     hub.pll("Relocking");
                     // Discard audio captured while the synthesizer is muted. Keep
                     // the server, tuning owner, Vail lock and decoder processes.
@@ -238,6 +364,9 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
                 }
             }
         }
+        if let Some(w) = recorder.take() {
+            w.finish();
+        }
     }
 }
 fn run(hub: Hub, rx: Receiver<Action>, demo: bool) {
@@ -247,7 +376,13 @@ fn run(hub: Hub, rx: Receiver<Action>, demo: bool) {
         filter: 0,
         tenth_ppm: 0,
         skim: true,
+        server: false,
+        remote: false,
     };
+    if !demo {
+        prefs.restore();
+    }
+    let mut prior = String::new();
     let mut offered = None;
     let mut id = 0u64;
     loop {
@@ -289,11 +424,20 @@ fn run(hub: Hub, rx: Receiver<Action>, demo: bool) {
             }
             Ok(r) => {
                 hub.state("wait|Starting receiver…".into());
+                if !demo && prior.is_empty() {
+                    settings::log("Opening receiver");
+                }
+                prior.clear();
                 receive(r, &mut prefs, &hub, &rx).unwrap_err()
             }
             Err(e) => e,
         };
         offered = None;
+        if !demo && msg != prior {
+            settings::log(msg);
+            prior = msg.to_string();
+        }
+        hub.link(links::Event::Tune(0, 0, false));
         hub.pll("");
         spy::Server::default().publish(&hub, "");
         hub.state(format!("wait|{msg}"));
@@ -307,7 +451,27 @@ fn main() -> std::io::Result<()> {
     let hub = Hub(Arc::new(Mutex::new(Default::default())));
     let demo = std::env::args().any(|x| x == "--demo");
     let worker = hub.clone();
+    let link_tx = tx.clone();
     web::serve(hub, tx, move || {
+        let links = links::start(worker.clone(), link_tx, demo);
+        {
+            let mut d = worker.0.lock().unwrap();
+            d.demo = demo;
+            d.links = Some(links);
+        }
+        worker.configure(if demo {
+            Default::default()
+        } else {
+            settings::Options::parse(&settings::read("options")).unwrap_or_default()
+        });
+        if !demo {
+            for key in ["display", "decoder"] {
+                let v = settings::read(key);
+                if !v.is_empty() && !v.contains(['\r', '\n', '|']) {
+                    worker.status(format!("{key}|{v}"));
+                }
+            }
+        }
         worker.start_cluster(demo);
         thread::spawn(move || run(worker, rx, demo));
     })

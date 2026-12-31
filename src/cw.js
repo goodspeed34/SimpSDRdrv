@@ -14,7 +14,8 @@ const cwChart = (() => {
   const history = [],
     seen = new Set(),
     palette = new Uint8ClampedArray(81 * 4);
-  const span = () => Math.min(+$("cwSpan").value || rate, cwRange[1] - cwRange[0]);
+  const span = () =>
+    Math.min(+$("cwSpan").value || rate, cwRange[1] - cwRange[0]);
   const showing = () =>
     decoderWindow &&
     selected === "CW" &&
@@ -23,8 +24,7 @@ const cwChart = (() => {
     !document.hidden;
   const yOf = (f) => (0.5 + (center - f) / span()) * fall.height;
   const freqAt = (y) => Math.round(center + (0.5 - y / fall.height) * span());
-  const clamp = (f) =>
-    Math.max(cwRange[0], Math.min(cwRange[1] - 1, f));
+  const clamp = (f) => Math.max(cwRange[0], Math.min(cwRange[1] - 1, f));
 
   function colors() {
     const { low, high } = levels("CW");
@@ -36,7 +36,8 @@ const cwChart = (() => {
       [255, 84, 12],
     ];
     for (let i = 0; i <= 80; i++) {
-      const v = 4 * Math.min(1, Math.max(0, (2 * i - 160 - low) / (high - low)));
+      const v =
+        4 * Math.min(1, Math.max(0, (2 * i - 160 - low) / (high - low)));
       const j = Math.min(3, Math.floor(v));
       for (let k = 0; k < 3; k++)
         palette[4 * i + k] =
@@ -99,7 +100,8 @@ const cwChart = (() => {
     const stations = [...tracks.values()].filter(
       (t) =>
         t !== locked &&
-        Date.now() - t.last < 18000 &&
+        Date.now() - t.last < +$("aging").value * 1000 &&
+        (t.score || 0) >= +$("confidence").value &&
         (kind !== "cq" || /\bCQ\b/i.test(t.text.slice(-120))),
     );
     if (locked) stations.unshift(locked);
@@ -115,9 +117,23 @@ const cwChart = (() => {
       const b = (t.label ??= document.createElement("button"));
       stale.delete(b);
       b.className = t === locked ? "pinned" : "";
+      b.classList.toggle("wanted", isWanted(t.call));
+      b.style.opacity =
+        t === locked
+          ? "1"
+          : String(
+              Math.max(
+                0.3,
+                1 - (Date.now() - t.last) / (+$("aging").value * 1000),
+              ),
+            );
       b.style.top = top + "px";
       b.title =
-        t.freq + " Hz · " + (t.text.slice(-100) || "Waiting for signal");
+        t.freq +
+        " Hz · " +
+        entity(t.call, regions) +
+        " · " +
+        (t.text.slice(-100) || "Waiting for signal");
       b.textContent =
         (live(t) ? "● " : "○ ") +
         (kind === "raw" && t.text
@@ -225,6 +241,26 @@ const cwChart = (() => {
     labels();
     bandScope();
   }
+  function peakAt(freq, radius = 80) {
+    if (!history.length) return clamp(freq);
+    const rows = history.slice(-8);
+    const index = Math.round((freq - hz + rate / 2) / 10);
+    let peak = -1,
+      best = freq,
+      floor = Infinity;
+    const n = Math.ceil(radius / 10);
+    for (let i = index - n; i <= index + n; i++) {
+      const rf = hz - rate / 2 + 10 * i;
+      if (rf < cwRange[0] || rf >= cwRange[1]) continue;
+      const power = rows.reduce((s, r) => s + r.charCodeAt(i), 0);
+      if (power > peak) {
+        peak = power;
+        best = rf;
+      }
+      floor = Math.min(floor, power);
+    }
+    return clamp(peak - floor >= rows.length * 3 ? best : freq);
+  }
   function pin(freq, exact) {
     let target = null,
       best = exact ? 0 : Math.max(20, (span() * 5) / fall.height);
@@ -235,7 +271,12 @@ const cwChart = (() => {
         best = d;
       }
     }
-    lock(target || pendingTrack(clamp(freq)));
+    lock(
+      target ||
+        pendingTrack(
+          !exact && $("snap").checked ? peakAt(freq, 30) : clamp(freq),
+        ),
+    );
   }
   for (const c of [fall, axis]) {
     c.onpointerdown = (e) => {
@@ -319,13 +360,22 @@ const cwChart = (() => {
   return {
     sync,
     update,
+    peakAt,
     hasSamples: () => history.length > 0,
     samples() {
-      const start = Math.max(0, Math.round((rate / 2 + center - hz - span() / 2) / 10));
-      const end = Math.round((rate / 2 + center - hz + span() / 2) / 10);
-      return history.slice(-9).map((line) =>
-        Array.from(line.slice(start, end), (c) => 2 * (c.charCodeAt(0) - 33) - 160),
+      const start = Math.max(
+        0,
+        Math.round((rate / 2 + center - hz - span() / 2) / 10),
       );
+      const end = Math.round((rate / 2 + center - hz + span() / 2) / 10);
+      return history
+        .slice(-9)
+        .map((line) =>
+          Array.from(
+            line.slice(start, end),
+            (c) => 2 * (c.charCodeAt(0) - 33) - 160,
+          ),
+        );
     },
     rescale() {
       colors();

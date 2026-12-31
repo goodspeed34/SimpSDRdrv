@@ -21,6 +21,10 @@ pub(super) struct Client {
     pub active: bool,
     pub live: bool,
     closing: bool,
+    pub name: String,
+    pub filter: String,
+    pub aggregator: bool,
+    pub limits: (u32, u32),
 }
 impl Client {
     pub fn new(socket: TcpStream) -> Self {
@@ -35,7 +39,25 @@ impl Client {
             active: false,
             live: true,
             closing: false,
+            name: String::new(),
+            filter: String::new(),
+            aggregator: false,
+            limits: (0, 0),
         }
+    }
+    pub fn aggregator(socket: TcpStream, call: &str, grid: &str) -> Self {
+        let mut c = Self::new(socket);
+        c.aggregator = true;
+        c.filter = "CW".into();
+        c.output.clear();
+        c.queue(&format!("Welcome to the SimpSDRdrv Telnet cluster port!\r\nSimpSDRdrv is operated by {call} ({grid})\r\nPlease enter your callsign: "));
+        c
+    }
+    pub fn accepts(&self, text: &str) -> bool {
+        self.filter.is_empty()
+            || text
+                .get(39..)
+                .is_some_and(|s| s.trim_start().starts_with(&format!("{} ", self.filter)))
     }
     pub fn queue(&mut self, line: &str) {
         self.output.extend(line.as_bytes());
@@ -58,6 +80,7 @@ impl Client {
                 return;
             }
             self.active = true;
+            self.name = cmd.clone();
             self.queue(&format!(
                 "\r\n{cmd} de SimpSDRdrv  DX spots enabled. Type HELP for commands.\r\n"
             ));
@@ -69,6 +92,20 @@ impl Client {
                     self.queue("73\r\n");
                     return;
                 }
+                "SKIMMER/SETT"=>{
+                    let (lo,hi)=self.limits;
+                    self.queue(&format!("SETT: vlMinimal {:.1}-{:.1}\r\n",lo as f64/1000.,hi as f64/1000.));
+                }
+                "SET/FILTER" if !self.aggregator=>{
+                    match parts.next(){
+                        Some(mode @ ("CW" | "FT8" | "FT4" | "WSPR")) => {
+                            self.filter = mode.into();
+                            self.queue("Mode filter set.\r\n");
+                        }
+                        _=>self.queue("Use SET/FILTER CW, FT8, FT4 or WSPR.\r\n"),
+                    }
+                }
+                "CLEAR/FILTER" if !self.aggregator=>{self.filter.clear();self.queue("All modes enabled.\r\n");}
                 "SET/DX" => {
                     self.live = true;
                     self.queue("DX spots enabled.\r\n");
@@ -77,17 +114,18 @@ impl Client {
                     self.live = false;
                     self.queue("DX spots disabled.\r\n");
                 }
-                "SH/DX" | "SHOW/DX" => {
+                "SH/DX" | "SHOW/DX" if !self.aggregator => {
                     let count = parts.next().unwrap_or("50").parse::<usize>().unwrap_or(0);
                     if count == 0 || parts.next().is_some() {
                         self.queue("Usage: SH/DX [count]\r\n");
                     } else {
-                        for line in history.iter().rev().take(count) {
-                            self.queue(line);
+                        let mut left=count;
+                        for line in history.iter().rev(){
+                            if self.accepts(line){self.queue(line);left-=1;if left==0{break}}
                         }
                     }
                 }
-                _ => self.queue("Read only. Commands: SH/DX [count], SET/DX, SET/NODX, BYE\r\n"),
+                _ => self.queue("Read only. Commands: SH/DX [count], SET/DX, SET/NODX, SET/FILTER mode, CLEAR/FILTER, SKIMMER/SETT, BYE\r\n"),
             }
         }
         self.queue("SimpSDRdrv >\r\n");

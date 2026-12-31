@@ -129,6 +129,7 @@ fn launch(app: Desktop) -> Result<(), Error> {
                     {
                         match item {
                             Item::Quit => {
+                                crate::web::stop_recording(&app.hub, &app.tx);
                                 *flow = ControlFlow::Exit;
                                 return;
                             }

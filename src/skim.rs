@@ -108,6 +108,7 @@ fn sideband_resolution() {
 }
 
 struct Worker {
+    pending: Arc<std::sync::atomic::AtomicUsize>,
     detail: Option<Detail>,
     child: Child,
     input: SyncSender<Vec<u8>>,
@@ -173,8 +174,11 @@ impl Worker {
         let mut writer = child.stdin.take().unwrap();
         let reader = io::BufReader::new(child.stdout.take().unwrap());
         let (input, rx) = mpsc::sync_channel::<Vec<u8>>(50);
+        let pending = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let queued = pending.clone();
         thread::spawn(move || {
             for b in rx {
+                queued.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
                 if writer.write_all(&b).is_err() {
                     break;
                 }
@@ -193,6 +197,7 @@ impl Worker {
             }
         });
         Ok(Self {
+            pending,
             detail: (!iq).then(|| Detail::new(mode == 3)),
             child,
             input,
@@ -280,6 +285,7 @@ impl Skim {
             } else {
                 usb(&self.frame, w, &*self.inverse)
             };
+            w.pending.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             #[cfg(test)]
             let failed = w.input.send(bytes).is_err();
             #[cfg(not(test))]
@@ -313,6 +319,13 @@ impl Skim {
                     .join(",")
             ))
         })
+    }
+    pub fn backlog(&self) -> usize {
+        self.workers
+            .iter()
+            .map(|w| w.pending.load(std::sync::atomic::Ordering::Relaxed))
+            .max()
+            .unwrap_or(0)
     }
     pub fn spectrum(&mut self) -> String {
         let scale = (self.frame.len() as f32 / 2.).powi(2);

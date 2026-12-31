@@ -6,6 +6,13 @@ const { once } = require("node:events");
 
 async function test() {
   const env = { ...process.env };
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const tmp = fs.mkdtempSync(
+    path.join(require("node:os").tmpdir(), "simp-browser-"),
+  );
+  env.HOME = tmp;
+  env.SIMPSDR_RECORDINGS = tmp;
   delete env.DISPLAY;
   delete env.WAYLAND_DISPLAY;
   const server = spawn(
@@ -55,9 +62,10 @@ async function test() {
     const before = workers();
     await main.waitForSelector("#scaleAuto:enabled");
     assert.equal(await main.locator("#scale").count(), 0);
-    const limits = (page) => page.evaluate(() =>
-      [$("lowValue").value, $("highValue").value].map(Number),
-    );
+    const limits = (page) =>
+      page.evaluate(() =>
+        [$("lowValue").value, $("highValue").value].map(Number),
+      );
     await main.locator("#scaleLow").press("ArrowRight");
     assert.deepEqual(await limits(main), [-124, -60]);
     await main.locator("#scaleHigh").press("Home");
@@ -78,6 +86,44 @@ async function test() {
     assert.deepEqual(await limits(main), [-115, -65]);
     if (process.env.MAIN_SCREENSHOT)
       await main.screenshot({ path: process.env.MAIN_SCREENSHOT });
+    await main.click("#hold");
+    await main.waitForFunction(() => peaks.length > 0);
+    await main.hover("#scope");
+    await main.mouse.wheel(0, -120);
+    await main.waitForFunction(() => zoom === 2);
+    const scopeBox = await main.locator("#scope").boundingBox();
+    await main.mouse.move(scopeBox.width / 2, scopeBox.y + 36);
+    await main.mouse.down();
+    await main.mouse.move(scopeBox.width / 2 + 80, scopeBox.y + 36);
+    await main.mouse.up();
+    await main.waitForFunction(() => pan < 0);
+    await main.evaluate(() => changeZoom(16));
+    await main.waitForFunction(() => spectrum.length === 9600);
+    await main.click("#zoomReset");
+    await main.click("#hold");
+    await main.click("#healthBtn");
+    await main.waitForSelector("#healthDialog[open]");
+    await main.waitForFunction(() =>
+      $("metrics").textContent.includes("Decoder"),
+    );
+    await main.keyboard.press("Escape");
+    await main.click('#menus > div > button:text-is("Receiver")');
+    await main.click("#stationMenu");
+    await main.fill("#reference", "7029500");
+    await main.check("#iqBalance");
+    await main.click("#stationForm button.primary");
+    await main.waitForFunction(
+      () => measured !== null && Math.abs(measured) < 0.1,
+    );
+    await main.selectOption("#recFormat", "2");
+    await main.click("#recordBtn");
+    await main.waitForFunction(
+      () => recording && $("recordInfo").textContent.includes(".flac"),
+    );
+    await main.click("#recordBtn");
+    await main.waitForFunction(
+      () => !recording && $("recordInfo").textContent.includes("Saved"),
+    );
     const openReports = async () => {
       await main.click('#menus > div > button:text-is("DX Cluster")');
       await main.click("#reportMenu");
@@ -92,18 +138,24 @@ async function test() {
     await main.fill("#reportCall", "n0abc");
     await main.fill("#reportGrid", "fn42ab");
     await main.click("#reportApply");
-    await main.waitForFunction(() => reportSettings.slice(1, 6).join() === "N0ABC,FN42AB,1,1,1");
+    await main.waitForFunction(
+      () => reportSettings.slice(1, 6).join() === "N0ABC,FN42AB,1,1,1",
+    );
     const [cw] = await Promise.all([
       main.waitForEvent("popup"),
       main.click('#focus [data-mode="CW"]'),
     ]);
     const second = await context.newPage();
     await second.goto(url + "#decoder-CW");
-    await second.waitForFunction(() => reportSettings.slice(1, 6).join() === "N0ABC,FN42AB,1,1,1");
+    await second.waitForFunction(
+      () => reportSettings.slice(1, 6).join() === "N0ABC,FN42AB,1,1,1",
+    );
     await openReports();
     assert.equal(await main.inputValue("#reportGrid"), "FN42AB");
     await main.click("#reportStop");
-    await second.waitForFunction(() => reportSettings.slice(1, 5).join() === ",,0,0");
+    await second.waitForFunction(
+      () => reportSettings.slice(1, 5).join() === ",,0,0",
+    );
     await cw.waitForSelector("#cwFall");
     await cw.evaluate(() => cwChart.reveal(7029500));
     await cw.waitForFunction(() => {
@@ -128,6 +180,13 @@ async function test() {
         () => locked?.confirmed && Math.abs(locked.freq - 7029500) < 10,
       );
     await main.waitForSelector(".marker.locked");
+    await cw.click("#audioBtn");
+    await cw.waitForFunction(
+      () => audioContext?.state === "running" && audioStream,
+    );
+    await main.waitForFunction(() => lastHealth[6] === "1");
+    await cw.click("#audioBtn");
+    await cw.waitForFunction(() => !audioStream);
     const carrier = main.locator(".marker.locked");
     assert.equal(await carrier.textContent(), "");
     assert.equal(await carrier.getAttribute("title"), "CW carrier");
@@ -163,6 +222,12 @@ async function test() {
     );
     await cw.waitForSelector("#cwMap button");
     assert.match(await cw.innerText("#transcript"), /K1ABC/);
+    await cw.waitForFunction(() => entity("K1ABC", regions).includes("CQ"));
+    await cw.evaluate(() => {
+      $("wanted").value = "K1*";
+      $("wanted").oninput();
+    });
+    assert.ok(await cw.locator("#cwMap .wanted").count());
     if (process.env.SCREENSHOT)
       await cw.screenshot({ path: process.env.SCREENSHOT });
     await cw.keyboard.press("F4");
@@ -181,6 +246,28 @@ async function test() {
         assert.ok(low >= -155 && high <= 0 && high - low >= 30);
       }
     }
+    await cw.click('#focus [data-mode="FT8"]');
+    await cw.evaluate(() => {
+      const row =
+        "FT8|MSG|7075197|-3.1|0.8|CQ DX F5RXL IN94|1700000010000|0".split("|");
+      decode(row);
+      decode(row);
+    });
+    await cw.waitForFunction(() => $("digital").children.length === 2);
+    await cw.check("#hideDup");
+    await cw.waitForFunction(() => $("digital").children.length === 1);
+    await cw.click("#statsBtn");
+    assert.match(await cw.innerText("#statsText"), /FT8  2/);
+    await cw.keyboard.press("Escape");
+    const [download] = await Promise.all([
+      cw.waitForEvent("download"),
+      cw.click("#adif"),
+    ]);
+    assert.match(
+      fs.readFileSync(await download.path(), "utf8"),
+      /<CALL:5>F5RXL/,
+    );
+    await cw.click('#focus [data-mode="CW"]');
     assert.deepEqual(workers(), before);
     await second.close();
     assert.deepEqual(workers(), before);
@@ -204,6 +291,7 @@ async function test() {
   } finally {
     await browser?.close();
     server.kill();
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
 test().catch((err) => {

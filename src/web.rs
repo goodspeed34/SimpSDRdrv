@@ -10,6 +10,11 @@ use std::{
 };
 #[derive(Default)]
 pub struct Data {
+    pub listeners: Vec<crate::listen::Sink>,
+    pub options: crate::settings::Options,
+    pub links: Option<SyncSender<crate::links::Event>>,
+    pub demo: bool,
+    extra: std::collections::BTreeMap<String, String>,
     state: String,
     spy: String,
     cluster: String,
@@ -18,12 +23,56 @@ pub struct Data {
     pll: String,
     history: VecDeque<String>,
     pin: Option<String>,
-    clients: Vec<Arc<SyncSender<String>>>,
+    pub clients: Vec<Arc<SyncSender<String>>>,
     cw: Vec<Arc<SyncSender<Arc<str>>>>,
 }
 #[derive(Clone)]
 pub struct Hub(pub Arc<Mutex<Data>>);
 impl Hub {
+    pub fn status(&self, s: String) {
+        let mut d = self.0.lock().unwrap();
+        let key = s.split('|').next().unwrap().to_owned();
+        if d.extra.get(&key) == Some(&s) {
+            return;
+        }
+        d.extra.insert(key, s.clone());
+        d.clients.retain(|c| c.try_send(s.clone()).is_ok());
+    }
+    pub fn tuning(&self) -> (u32, bool) {
+        let d = self.0.lock().unwrap();
+        let mut f = d.state.split('|');
+        let hz = if matches!(f.next(), Some("demo" | "live")) {
+            f.next().and_then(|v| v.parse().ok()).unwrap_or(0)
+        } else {
+            0
+        };
+        (
+            hz,
+            d.spy.starts_with("spy|Connected|1|") || d.spy.starts_with("spy|Streaming|1|"),
+        )
+    }
+    pub fn link(&self, event: crate::links::Event) {
+        if let Some(tx) = &self.0.lock().unwrap().links {
+            let _ = tx.try_send(event);
+        }
+    }
+    pub fn configure(&self, opts: crate::settings::Options) {
+        self.link(crate::links::Event::Ports(opts.rig, opts.udp));
+        self.0.lock().unwrap().options = opts.clone();
+        self.status(opts.event());
+    }
+    pub fn sound(&self, iq: &[f32], offset: i32, rate: u32) {
+        let mut d = self.0.lock().unwrap();
+        if !d.listeners.is_empty() {
+            let f = Arc::new(crate::listen::Frame {
+                iq: iq.to_vec(),
+                offset,
+                rate,
+            });
+            d.listeners.retain(|s| s.try_send(f.clone()).is_ok());
+        }
+    }
+
     pub fn desktop_state(&self) -> crate::desktop::State {
         let d = self.0.lock().unwrap();
         crate::desktop::State::from_events(&d.state, &d.spy)
@@ -161,6 +210,13 @@ fn route(headers: &str, host: &str, tx: &SyncSender<Action>, hub: &Hub) -> u16 {
     }
     match first {
         "GET / HTTP/1.1" => 200,
+        _ if audio_params(first).is_some()
+            && field("Sec-Fetch-Site").is_none_or(|v| v == "same-origin" || v == "none") =>
+        {
+            205
+        }
+        "GET /spots HTTP/1.1" => 206,
+        "GET /diagnostics HTTP/1.1" => 207,
         "GET /events HTTP/1.1" => 201,
         "GET /events/cw HTTP/1.1" => 203,
         "GET /cty.dat HTTP/1.1" => 202,
@@ -168,6 +224,52 @@ fn route(headers: &str, host: &str, tx: &SyncSender<Action>, hub: &Hub) -> u16 {
             if field("Origin") != Some(&format!("http://{host}")) || field("X-SimpSDR") != Some("1")
             {
                 return 403;
+            }
+            if first == "POST /rbn HTTP/1.1" || first == "POST /disconnect HTTP/1.1" {
+                let v = field("X-Settings").unwrap_or("").to_ascii_uppercase();
+                let event = if first.starts_with("POST /rbn ") {
+                    if v != "OFF" && cluster::report::Config::parse(&format!("{v} 0 0")).is_none() {
+                        return 400;
+                    }
+                    cluster::Event::Aggregator(v)
+                } else {
+                    cluster::Event::Disconnect(v)
+                };
+                return if hub.cluster_event(event) { 204 } else { 503 };
+            }
+            if first == "POST /clock HTTP/1.1" {
+                crate::links::check_clock(hub.clone());
+                return 204;
+            }
+            if first == "POST /options HTTP/1.1" {
+                let value = field("X-Settings").unwrap_or("");
+                let Some(opts) = crate::settings::Options::parse(value) else {
+                    return 400;
+                };
+                if !hub.0.lock().unwrap().demo && crate::settings::save("options", value).is_err() {
+                    return 500;
+                }
+                hub.configure(opts);
+                return 204;
+            }
+            for key in ["display", "decoder"] {
+                if first == format!("POST /{key} HTTP/1.1") {
+                    let value = field("X-Settings").unwrap_or("");
+                    if value.len() > 4096
+                        || !value.bytes().all(|b| b.is_ascii_graphic() && b != b'|')
+                    {
+                        return 400;
+                    }
+                    if !hub.0.lock().unwrap().demo && crate::settings::save(key, value).is_err() {
+                        return 500;
+                    }
+                    hub.0
+                        .lock()
+                        .unwrap()
+                        .extra
+                        .insert(key.into(), format!("{key}|{value}"));
+                    return 204;
+                }
             }
             if first == "POST /report HTTP/1.1" {
                 let Some(settings) = field("X-Station").and_then(cluster::report::Config::parse)
@@ -206,10 +308,32 @@ fn route(headers: &str, host: &str, tx: &SyncSender<Action>, hub: &Hub) -> u16 {
 }
 // Unsubscribe on every exit, including a failed initial write while the
 // receiver is idle. A weak reference lets a full queue disconnect the reader.
-struct Subscription<'a, T> {
+pub struct Subscription<'a, T> {
     hub: &'a Hub,
     sender: std::sync::Weak<SyncSender<T>>,
     list: fn(&mut Data) -> &mut Vec<Arc<SyncSender<T>>>,
+}
+fn audio_params(first: &str) -> Option<(u32, u32)> {
+    let (pitch, width) = first
+        .strip_prefix("GET /listen/")?
+        .strip_suffix(" HTTP/1.1")?
+        .split_once('/')?;
+    let pitch = pitch.parse().ok()?;
+    let width = width.parse().ok()?;
+    ((300..=1200).contains(&pitch) && (50..=1000).contains(&width)).then_some((pitch, width))
+}
+impl<'a, T> Subscription<'a, T> {
+    pub fn new(
+        hub: &'a Hub,
+        tx: &Arc<SyncSender<T>>,
+        list: fn(&mut Data) -> &mut Vec<Arc<SyncSender<T>>>,
+    ) -> Self {
+        Self {
+            hub,
+            sender: Arc::downgrade(tx),
+            list,
+        }
+    }
 }
 impl<T> Drop for Subscription<'_, T> {
     fn drop(&mut self) {
@@ -245,11 +369,30 @@ fn handle(
             include_str!("index.html")
                 .replace("/* RESULTS_JS */", include_str!("results.js"))
                 .replace("/* CW_JS */", include_str!("cw.js"))
+                .replace("/* TOOLS_JS */", include_str!("tools.js"))
         ),
         202 => write!(
             out,
             "{ok}Content-Type: text/plain; charset=utf-8\r\n\r\n{}",
             include_str!("../engines/vendor/cty.dat")
+        ),
+        205 => {
+            let (tone, bw) = audio_params(headers.lines().next().unwrap()).unwrap();
+            crate::listen::stream(&mut out, &hub, tone, bw)
+        }
+        206 => {
+            let (reply, rx) = std::sync::mpsc::sync_channel(1);
+            hub.cluster_event(cluster::Event::History(reply));
+            write!(
+                out,
+                "{ok}Content-Type: text/plain; charset=utf-8\r\n\r\n{}",
+                rx.recv_timeout(Duration::from_secs(1)).unwrap_or_default()
+            )
+        }
+        207 => write!(
+            out,
+            "{ok}Content-Type: text/plain; charset=utf-8\r\n\r\n{}",
+            crate::settings::read("receiver.log")
         ),
         203 => {
             let (tx, rx) = std::sync::mpsc::sync_channel(4);
@@ -293,6 +436,7 @@ fn handle(
                 if !d.spy.is_empty() {
                     initial.push(d.spy.clone());
                 }
+                initial.extend(d.extra.values().cloned());
                 initial.extend(d.history.iter().chain(d.pin.iter()).cloned());
                 d.clients.push(sender);
                 initial
@@ -314,6 +458,24 @@ fn handle(
             }
         }
         n => write!(out, "HTTP/1.1 {n} Response\r\nConnection: close\r\n\r\n"),
+    }
+}
+pub fn stop_recording(hub: &Hub, tx: &SyncSender<Action>) {
+    let active = || {
+        hub.0
+            .lock()
+            .unwrap()
+            .extra
+            .get("record")
+            .is_some_and(|s| s.starts_with("record|1|"))
+    };
+    if active() && tx.try_send(Action::Record(0)).is_ok() {
+        for _ in 0..200 {
+            if !active() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 }
 pub fn serve(hub: Hub, tx: SyncSender<Action>, start: impl FnOnce()) -> io::Result<()> {
@@ -345,6 +507,8 @@ pub fn serve(hub: Hub, tx: SyncSender<Action>, start: impl FnOnce()) -> io::Resu
         hub: hub.clone(),
         tx: tx.clone(),
     };
+    let exit_tx = tx.clone();
+    let exit_hub = hub.clone();
     let server = thread::spawn(move || {
         let connections = Arc::new(());
         for mut stream in listener.incoming().flatten() {
@@ -365,7 +529,10 @@ pub fn serve(hub: Hub, tx: SyncSender<Action>, start: impl FnOnce()) -> io::Resu
     });
     if !browser && !headless {
         match crate::desktop::run(desktop) {
-            Ok(()) => return Ok(()),
+            Ok(()) => {
+                stop_recording(&exit_hub, &exit_tx);
+                return Ok(());
+            }
             Err(e) => eprintln!("Desktop unavailable ({e}). Receiver running at {url}"),
         }
     }
