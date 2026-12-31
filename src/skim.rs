@@ -264,14 +264,14 @@ impl Skim {
     }
     pub fn process(&mut self, iq: &[f32]) -> Result<(), usize> {
         let n = self.frame.len();
-        for (i, p) in iq.chunks_exact(2).enumerate() {
+        for (i, p) in iq.as_chunks::<2>().0.iter().enumerate() {
             self.frame[i] = self.prev[i] * self.window[i];
             self.prev[i] = C::new(p[0], p[1]);
             self.frame[i + n / 2] = self.prev[i] * self.window[i + n / 2];
         }
         self.fft.process(&mut self.frame);
         self.frame.rotate_left(n / 2);
-        for (p, b) in self.peak.iter_mut().zip(self.frame.chunks_exact(2)) {
+        for (p, b) in self.peak.iter_mut().zip(self.frame.as_chunks::<2>().0) {
             *p = p.max(b[0].norm_sqr()).max(b[1].norm_sqr());
         }
         let mut result = Ok(());

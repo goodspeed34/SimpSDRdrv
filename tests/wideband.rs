@@ -21,7 +21,7 @@ fn wideband_decode() {
         .into_iter()
         .enumerate()
         {
-            for (j, sample) in iq.chunks_exact_mut(2).enumerate() {
+            for (j, sample) in iq.as_chunks_mut::<2>().0.iter_mut().enumerate() {
                 let pos = block * 960 + j;
                 if pos < delay {
                     continue;

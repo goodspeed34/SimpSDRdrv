@@ -227,7 +227,7 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
                     hub.pll("Locked");
                 }
             } else {
-                for (i, p) in iq.chunks_exact_mut(2).enumerate() {
+                for (i, p) in iq.as_chunks_mut::<2>().0.iter_mut().enumerate() {
                     let t = (tick as f64 * 0.01 + i as f64 / rate as f64) * std::f64::consts::TAU;
                     let x = t * -12500.;
                     p[0] = (0.001 * x.cos()) as f32;

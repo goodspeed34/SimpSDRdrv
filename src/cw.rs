@@ -24,7 +24,7 @@ impl Waterfall {
         }
     }
     pub fn push(&mut self, iq: &[f32]) {
-        for pair in iq.chunks_exact(2) {
+        for pair in iq.as_chunks::<2>().0 {
             self.samples[self.cursor] = Complex32::new(pair[0], pair[1]);
             self.cursor = (self.cursor + 1) % self.samples.len();
         }

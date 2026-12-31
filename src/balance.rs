@@ -23,7 +23,7 @@ impl Default for Balance {
 impl Balance {
     pub fn correct(&mut self, data: &mut [f32]) {
         let (mut a, mut b, mut c) = (0., 0., 0.);
-        for p in data.chunks_exact_mut(2) {
+        for p in data.as_chunks_mut::<2>().0 {
             let (i, q) = (p[0] as f64, p[1] as f64);
             a += i * i;
             b += q * q;
@@ -57,7 +57,7 @@ impl Reference {
         let rot = C::from_polar(1., -TAU * offset as f32 / rate as f32);
         let mut mix = C::from_polar(1., self.phase);
         let mut z = C::default();
-        for p in iq.chunks_exact(2) {
+        for p in iq.as_chunks::<2>().0 {
             z += mix * C::new(p[0], p[1]);
             mix *= rot;
         }

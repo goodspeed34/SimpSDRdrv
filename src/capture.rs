@@ -44,7 +44,7 @@ fn capture(rate: u32) -> Result<()> {
     loop {
         let overflow = input.read(&mut samples)?;
         pipe.write_all(&[overflow as u8]).map_err(|_| LOST)?;
-        for (out, value) in bytes.chunks_exact_mut(4).zip(&samples) {
+        for (out, value) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(&samples) {
             out.copy_from_slice(&value.to_ne_bytes());
         }
         if pipe.write_all(&bytes).and_then(|_| pipe.flush()).is_err() {
@@ -101,8 +101,8 @@ impl Audio {
             RecvTimeoutError::Disconnected => LOST,
         })?;
         self.first = false;
-        for (sample, b) in iq.iter_mut().zip(block[1..].chunks_exact(4)) {
-            *sample = f32::from_ne_bytes(b.try_into().unwrap());
+        for (sample, b) in iq.iter_mut().zip(block[1..].as_chunks::<4>().0) {
+            *sample = f32::from_ne_bytes(*b);
         }
         Ok(block[0] != 0)
     }

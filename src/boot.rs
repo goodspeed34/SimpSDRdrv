@@ -43,7 +43,7 @@ mod tests {
     #[test]
     fn image() {
         assert!(IMAGE.len().is_multiple_of(512));
-        for (i, b) in IMAGE.chunks_exact(512).enumerate() {
+        for (i, b) in IMAGE.as_chunks::<512>().0.iter().enumerate() {
             let word = |n: usize| u32::from_le_bytes(b[n * 4..n * 4 + 4].try_into().unwrap());
             assert_eq!(
                 [

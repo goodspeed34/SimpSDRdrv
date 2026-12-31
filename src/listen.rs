@@ -32,7 +32,7 @@ impl Filter {
         let alpha = 1. - (-TAU * bw as f32 * 1.43 / f.rate as f32).exp();
         let mut mixer = C::from_polar(1., self.phase);
         let delta = C::from_polar(1., -TAU * f.offset as f32 / f.rate as f32);
-        for (i, p) in f.iq.chunks_exact(2).enumerate() {
+        for (i, p) in f.iq.as_chunks::<2>().0.iter().enumerate() {
             let mut z = C::new(p[0], p[1]) * mixer;
             mixer *= delta;
             for stage in &mut self.stages {
@@ -65,7 +65,9 @@ pub fn stream(out: &mut impl Write, hub: &Hub, tone: u32, bw: u32) -> io::Result
     while let Ok(frame) = rx.recv_timeout(Duration::from_secs(2)) {
         let mut bytes = [0u8; 240];
         for (pair, s) in bytes
-            .chunks_exact_mut(2)
+            .as_chunks_mut::<2>()
+            .0
+            .iter_mut()
             .zip(filter.demod(&frame, tone, bw))
         {
             pair.copy_from_slice(&((s * 32767.) as i16).to_le_bytes());

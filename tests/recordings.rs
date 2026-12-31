@@ -70,9 +70,8 @@ fn replay() {
     let start = std::time::Instant::now();
     let mut lag = Duration::ZERO;
     while buf.read_exact(&mut bytes).is_ok() {
-        for (i, b) in bytes.chunks_exact(4).enumerate() {
-            samples[i] =
-                f32::from_le_bytes(b.try_into().unwrap()) * if i % 2 == 0 { 1. } else { sign };
+        for (i, b) in bytes.as_chunks::<4>().0.iter().enumerate() {
+            samples[i] = f32::from_le_bytes(*b) * if i % 2 == 0 { 1. } else { sign };
         }
         if block == cw_blocks {
             let mut w = skim.workers.remove(0);
