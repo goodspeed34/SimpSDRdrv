@@ -1442,6 +1442,11 @@
     let popup = null;
     function openDecoder(mode) {
       if (decoderWindow) return;
+      const host = window.webkit?.messageHandlers?.simpDecoder || window.ipc;
+      if (host?.postMessage) {
+        host.postMessage(mode);
+        return;
+      }
       const hash = "#decoder-" + mode;
       if (popup && !popup.closed) popup.location.hash = hash;
       else

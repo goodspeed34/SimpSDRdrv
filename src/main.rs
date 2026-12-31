@@ -1,6 +1,7 @@
 mod boot;
 mod cluster;
 mod cw;
+mod desktop;
 mod device;
 mod native;
 mod pll;

@@ -1,16 +1,25 @@
 # SimpSDRdrv for SimpSDR V7
 
-Connect one V7 and launch **SimpSDRdrv** (SimpSDRdrv.exe on Windows). Open the printed URL in a browser. The driver tunes 40 m, bypasses the attenuator and starts receiving immediately, even with no browser open. It retries automatically after disconnection. Close other SDR programs first. Keep the PC clock synchronized for digital decoding.
+Connect one V7 and launch **SimpSDRdrv** (SimpSDRdrv.exe on Windows). The receiver opens in a desktop WebView. You can also open the printed URL in a browser. The driver tunes 40 m, bypasses the attenuator and starts receiving immediately, even with no browser open. It retries automatically after disconnection. Close other SDR programs first. Keep the PC clock synchronized for digital decoding.
+
+## Desktop and tray
+
+On a desktop, launch without flags. The receiver and the separate decoder WebView use the same HTML and SSE as the browser. All windows share one receiver and one set of decoders.
+
+- A **green circle** indicates a V7 delivering live samples. **Red** indicates scanning, bootloader mode, a disconnected device or demo mode. The tray menu also shows a text status.
+- Open the tray menu to show the receiver, start or stop SpyServer, change tuning ownership, start or stop decoding, or quit. Controls follow changes made in the browser and become available when reception starts.
+- Closing the receiver hides it when a tray is available. **Show receiver** restores it. **Quit SimpSDRdrv** stops the driver. Closing a decoder window leaves decoding running.
+- Linux desktop mode uses GTK 3 and WebKitGTK 4.1 at runtime. Install the Ayatana AppIndicator GTK 3 library and enable tray support in your desktop panel. A legacy GTK status icon is used if the indicator library is missing. Without a tray host, closing the main window exits. Without a display or WebKitGTK the HTTP server stays available at the printed URL. Windows uses WebView2 and macOS uses WKWebView.
 
 ## Headless operation
 
-The interface is HTML with Server-Sent Events (SSE). No display, WebView, Python or desktop session is required on the receiver. By default the server selects a free loopback port. Use a fixed port for a service or an SSH tunnel.
+Use `--headless` to skip the WebView and tray entirely. The HTML interface and Server-Sent Events (SSE) work without a display or desktop session. By default the server selects a free loopback port. Use a fixed port for a service or an SSH tunnel.
 
 ```sh
 ./SimpSDRdrv --headless --port 8080
 ```
 
-Open `http://127.0.0.1:8080/`. To use a different computer, run `ssh -N -L 8080:127.0.0.1:8080 user@receiver` there and open the same URL on that computer. The receiver controls stay on loopback. Use `--browser` to launch the local default browser explicitly. Use `--demo` for a synthetic tone 12.5 kHz above center without accessing USB. Ctrl+C stops the server.
+Open `http://127.0.0.1:8080/`. To use a different computer, run `ssh -N -L 8080:127.0.0.1:8080 user@receiver` there and open the same URL on that computer. The receiver controls stay on loopback. Use `--browser` for an external browser instead of the desktop window and tray. If both options are given, `--headless` wins. Use `--demo` for a synthetic tone 12.5 kHz above center without accessing USB. Ctrl+C stops the server.
 
 ## Stream to SDR++ or SDR Console
 
@@ -111,6 +120,8 @@ cargo test --release
 cargo clippy --release --all-targets -- -D warnings
 node tests/results.cjs
 node tests/browser.cjs  # optional Linux test with playwright-core and CHROMIUM set to a Chromium executable
+# Optional Linux tray and WebView test with python3-dbus, python3-gi, Xvfb and xdotool
+dbus-run-session -- xvfb-run -a -s '-screen 0 1440x950x24' /usr/bin/python3 tests/desktop.py
 (cd target/release && python3 ../../engines/tests/signals.py)
 ```
 

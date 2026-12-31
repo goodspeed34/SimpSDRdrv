@@ -14,3 +14,8 @@ libc = "0.2"
 [[bin]]
 name = "SimpSDRdrv"
 path = "src/main.rs"
+
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+tao = "0.38"
+wry = "0.58"
+tray-icon = "0.29"

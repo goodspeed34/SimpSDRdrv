@@ -24,6 +24,10 @@ pub struct Data {
 #[derive(Clone)]
 pub struct Hub(pub Arc<Mutex<Data>>);
 impl Hub {
+    pub fn desktop_state(&self) -> crate::desktop::State {
+        let d = self.0.lock().unwrap();
+        crate::desktop::State::from_events(&d.state, &d.spy)
+    }
     pub fn cw_active(&self) -> bool {
         !self.0.lock().unwrap().cw.is_empty()
     }
@@ -334,6 +338,11 @@ pub fn serve(hub: Hub, tx: SyncSender<Action>, start: impl FnOnce()) -> io::Resu
     let url = format!("http://{host}/");
     start();
     println!("SimpSDR V7   {url}");
+    let desktop = crate::desktop::Desktop {
+        url: url.clone(),
+        hub: hub.clone(),
+        tx: tx.clone(),
+    };
     let server = thread::spawn(move || {
         let connections = Arc::new(());
         for mut stream in listener.incoming().flatten() {
@@ -352,6 +361,12 @@ pub fn serve(hub: Hub, tx: SyncSender<Action>, start: impl FnOnce()) -> io::Resu
             });
         }
     });
+    if !browser && !headless {
+        match crate::desktop::run(desktop) {
+            Ok(()) => return Ok(()),
+            Err(e) => eprintln!("Desktop unavailable ({e}). Receiver running at {url}"),
+        }
+    }
     if browser && !headless {
         #[cfg(target_os = "linux")]
         let _ = Command::new("xdg-open").arg(&url).spawn();
