@@ -12,6 +12,7 @@ async function test() {
     path.join(require("node:os").tmpdir(), "simp-browser-"),
   );
   env.HOME = tmp;
+  env.LOCALAPPDATA = env.APPDATA = tmp;
   env.SIMPSDR_RECORDINGS = tmp;
   delete env.DISPLAY;
   delete env.WAYLAND_DISPLAY;
@@ -44,20 +45,24 @@ async function test() {
     await main.goto(url);
     await main.waitForSelector('#focus [data-mode="CW"]');
     function workers() {
+      const windows = process.platform === "win32";
       const lines = execFileSync(
-        "ps",
-        ["--ppid", String(server.pid), "-o", "pid=,args="],
+        windows ? "powershell.exe" : "ps",
+        windows
+          ? ["-NoProfile", "-Command",
+             `Get-CimInstance Win32_Process -Filter "ParentProcessId=${server.pid}" | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }`]
+          : ["--ppid", String(server.pid), "-o", "pid=,args="],
         { encoding: "utf8" },
       )
         .trim()
-        .split("\n");
+        .split(/\r?\n/);
       assert.equal(lines.length, 4, lines.join("\n"));
       for (const mode of ["CW", "FT8", "FT4", "WSPR"])
         assert.equal(
           lines.filter((l) => l.includes("--decoder " + mode)).length,
           1,
         );
-      return lines.map((l) => l.trim().split(/\s+/)[0]);
+      return lines.map((l) => l.trim().split(/\s+/)[0]).sort();
     }
     const before = workers();
     await main.waitForSelector("#scaleAuto:enabled");
@@ -290,7 +295,7 @@ async function test() {
     );
   } finally {
     await browser?.close();
-    server.kill();
+    if (server.kill()) await once(server, "exit");
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 }

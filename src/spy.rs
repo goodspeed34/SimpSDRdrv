@@ -252,12 +252,20 @@ mod tests {
             client.read_exact(&mut data).unwrap();
             data
         };
+        let incoming = peer.socket.try_clone().unwrap();
         let mut command = |words: &[u32]| {
             let b = words
                 .iter()
                 .flat_map(|x| x.to_le_bytes())
                 .collect::<Vec<_>>();
             sender.write_all(&b).unwrap();
+            // A successful write doesn't guarantee the nonblocking peer can
+            // read the whole command on its very next step.
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while incoming.peek(&mut [0; 16]).ok() != Some(b.len()) {
+                assert!(Instant::now() < deadline, "command did not arrive");
+                std::thread::sleep(Duration::from_millis(1));
+            }
         };
         let iq = [-0.5, 0.5];
         command(&[0, 4, VERSION]);

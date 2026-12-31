@@ -319,6 +319,21 @@ mod tests {
         line
     }
 
+    fn pump_until_reply(server: &mut Server, client: &BufReader<TcpStream>) {
+        let socket = client.get_ref();
+        socket.set_nonblocking(true).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        loop {
+            server.pump();
+            if socket.peek(&mut [0]).is_ok() {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "no cluster reply");
+            thread::sleep(Duration::from_millis(2));
+        }
+        socket.set_nonblocking(false).unwrap();
+    }
+
     #[test]
     fn aggregator_limits_and_cw_filter() {
         let mut server = Server {
@@ -407,7 +422,7 @@ mod tests {
                 .unwrap();
             socket.set_nodelay(true).unwrap();
             let mut client = BufReader::new(socket);
-            server.pump();
+            pump_until_reply(&mut server, &client);
             let mut greeting = vec![];
             client.read_until(b':', &mut greeting).unwrap();
             assert!(greeting.ends_with(b"callsign:"));
@@ -432,7 +447,7 @@ mod tests {
             assert!(receive(client).starts_with("DX de SIMPSDR-#:  7075.1  K1ABC"));
         }
         clients[0].get_mut().write_all(b"SET/NODX\r\n").unwrap();
-        server.pump();
+        pump_until_reply(&mut server, &clients[0]);
         assert!(receive(&mut clients[0]).contains("disabled"));
         receive(&mut clients[0]);
         server.event(Event::Decode(
@@ -441,7 +456,7 @@ mod tests {
         server.pump();
         assert!(receive(&mut clients[1]).contains("K2GP"));
         clients[0].get_mut().write_all(b"SH/DX 1\r\n").unwrap();
-        server.pump();
+        pump_until_reply(&mut server, &clients[0]);
         assert!(receive(&mut clients[0]).contains("K2GP"));
         assert!(receive(&mut clients[0]).contains('>'));
         server.configure(Config {

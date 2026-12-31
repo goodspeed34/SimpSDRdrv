@@ -13,7 +13,8 @@ from urllib.parse import urlparse
 with tempfile.TemporaryDirectory() as home:
     rx = sp.Popen(
         [os.getenv("EXE", "target/release/SimpSDRdrv"), "--demo", "--headless"],
-        env=dict(os.environ, HOME=home, SIMPSDR_RECORDINGS=home),
+        env=dict(os.environ, HOME=home, LOCALAPPDATA=home, APPDATA=home,
+                 SIMPSDR_RECORDINGS=home),
         stdout=sp.PIPE,
     )
     try:
@@ -87,7 +88,8 @@ with tempfile.TemporaryDirectory() as home:
 
         def rig(*args):
             return sp.check_output(
-                ["rigctl", "-m", "2", "-r", "127.0.0.1:" + str(port), *args], timeout=8
+                [os.getenv("RIGCTL", "rigctl"), "-m", "2", "-r",
+                 "127.0.0.1:" + str(port), *args], timeout=8
             ).strip()
 
         assert rig("f") == b"7042000"
