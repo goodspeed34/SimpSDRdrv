@@ -477,7 +477,43 @@
     #server.running + #owner {
       border-left: 0;
     }
-    #scale,
+    #levels, #levels label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    #levels {
+      margin-left: auto;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    #levels input {
+      width: clamp(66px, 10vw, 150px);
+      accent-color: var(--a);
+      margin: 0;
+      padding: 0;
+      border: none;
+      min-height: 22px;
+      cursor: pointer;
+    }
+    #levels output {
+      width: 4ch;
+      text-align: right;
+      font: 13px monospace;
+      color: #dfebf4;
+    }
+    #cursor {
+      min-width: 0;
+      overflow: hidden;
+      white-space: nowrap;
+      flex: 1;
+      text-align: right;
+    }
+    .decoder #help, .decoder #decoderTitle {
+      display: none;
+    }
+    #scaleAuto,
     #unlock {
       padding: 2px 6px;
       min-height: 23px;
@@ -1199,15 +1235,17 @@
       <h2>Spectrum</h2>
       <span class="muted" id="span">96 kHz</span
       ><span class="right" id="cursor"></span
-      ><label
-        >Scale
-        <select id="scale" aria-label="Spectrum scale">
-          <option value="-60">−60 to −155 dBFS</option>
-          <option value="-90">−90 to −155 dBFS</option>
-          <option value="-30">−30 to −155 dBFS</option>
-          <option value="0">0 to −155 dBFS</option>
-        </select></label
       >
+      <div id="levels" role="group" aria-label="Spectrum and waterfall scale in dBFS">
+        <label for="scaleLow">Low</label>
+        <input id="scaleLow" type="range" min="-155" max="-5">
+        <output for="scaleLow" id="lowValue"></output>
+        <label for="scaleHigh">High</label>
+        <input id="scaleHigh" type="range" min="-150" max="0">
+        <output for="scaleHigh" id="highValue"></output>
+        dBFS
+        <button id="scaleAuto" disabled title="Fit once to recent signal levels">Auto</button>
+      </div>
     </div>
     <div id="plot">
       <canvas id="scope"></canvas
@@ -1231,7 +1269,7 @@
         </button>
         <button id="cwCalls" title="Callsigns (F4)">Callsigns</button>
         <button id="cwStats" title="Statistics (F5)">Stats</button>
-        <button id="cwSettings">Waterfall</button>
+        <button id="cwSettings">Settings</button>
         <button id="cwTune" title="Tune receiver (Ctrl+F)">Tune…</button>
         <button id="cwReset">Reset</button>
         <small class="right" id="count">Vail</small>
@@ -1305,23 +1343,7 @@
         <form method="dialog"><button>Close</button></form>
       </dialog>
       <dialog id="cwOptions">
-        <h2>Waterfall settings</h2>
-        <label
-          >Noise floor (dBFS)<input
-            type="range"
-            id="cwFloor"
-            min="-155"
-            max="-40"
-            value="-125"
-        /></label>
-        <label
-          >Contrast (dB)<input
-            type="range"
-            id="cwContrast"
-            min="15"
-            max="100"
-            value="65"
-        /></label>
+        <h2>CW settings</h2>
         <label
           >Transcript text size<input
             type="range"
@@ -1475,6 +1497,69 @@
     const scope = $("scope"),
       water = $("water"),
       w = water.getContext("2d");
+    const ranges = new Map(), histories = new Map();
+    function levels(mode) {
+      if (!ranges.has(mode)) ranges.set(mode, { low: -125, high: -60 });
+      return ranges.get(mode);
+    }
+    const scaleMode = () => decoderWindow ? selected : "receiver";
+    function syncLevels() {
+      const mode = scaleMode(), { low, high } = levels(mode);
+      $("lowValue").value = $("scaleLow").value = low;
+      $("highValue").value = $("scaleHigh").value = high;
+      $("scaleAuto").disabled = mode === "CW"
+        ? !cwChart.hasSamples()
+        : !histories.get(mode)?.length;
+    }
+    function rescale() {
+      syncLevels();
+      const mode = scaleMode();
+      if (mode === "CW") return cwChart.rescale();
+      waterfall(decoderWindow ? $("fall") : water, mode, true);
+      if (decoderWindow) renderDetail();
+      else draw(spectrum);
+    }
+    $("scaleLow").oninput = $("scaleHigh").oninput = (e) => {
+      const range = levels(scaleMode());
+      if (e.target === $("scaleLow"))
+        range.low = Math.min(+e.target.value, range.high - 5);
+      else range.high = Math.max(+e.target.value, range.low + 5);
+      rescale();
+    };
+    $("scaleAuto").onclick = () => {
+      const mode = scaleMode();
+      const frames = mode === "CW" ? cwChart.samples() : histories.get(mode)?.slice(0, 9);
+      if (!frames?.length) return;
+      // Median frame statistics keep an isolated impulse from flattening the plot.
+      const floors = [], peaks = [];
+      const numeric = (a, b) => a - b;
+      for (const frame of frames) {
+        const sorted = frame.filter(Number.isFinite).sort(numeric);
+        if (!sorted.length) continue;
+        floors.push(sorted[Math.floor(sorted.length * 0.1)]);
+        peaks.push(sorted[sorted.length - 1]);
+      }
+      if (!floors.length) return;
+      const median = (values) => values.sort(numeric)[Math.floor(values.length / 2)];
+      const low = Math.max(-155, Math.min(-30, Math.floor(median(floors)) - 5));
+      const high = Math.min(0, Math.max(low + 30, Math.ceil(median(peaks)) + 5));
+      ranges.set(mode, { low, high });
+      rescale();
+    };
+    function levelGrid(g, width, height, mode) {
+      const { low, high } = levels(mode);
+      const span = high - low, pixels = Math.max(1, height - 40);
+      const y = (db) => 11 + pixels * Math.max(0, Math.min(1, (high - db) / span));
+      const step = [1, 2, 5, 10, 15, 20, 25, 30, 50, 100, 155]
+        .find((n) => n * pixels >= span * 32) || span;
+      for (let db = high; db >= low; db -= step) {
+        g.fillStyle = "#233040";
+        g.fillRect(0, y(db), width, 1);
+        g.fillStyle = "#93a7bb";
+        g.fillText(db + (db === high ? " dBFS" : ""), 5, y(db) + 4);
+      }
+      return y;
+    }
     function draw(bins) {
       const W = scope.clientWidth,
         H = scope.clientHeight,
@@ -1485,14 +1570,7 @@
       const g = scope.getContext("2d");
       g.scale(d, d);
       g.font = "11px monospace";
-      const top = +$("scale").value;
-      const y = (db) => 12 + ((top - db) * (H - 38)) / (top + 155);
-      for (let db = top; db >= -145; db -= top <= -70 ? 15 : 30) {
-        g.fillStyle = "#1d2b3b";
-        g.fillRect(0, y(db), W, 1);
-        g.fillStyle = "#93a7bb";
-        g.fillText(db + (db === top ? " dBFS" : ""), 5, y(db) + 4);
-      }
+      const y = levelGrid(g, W, H, "receiver");
       if ($("controls").disabled) return;
       const steps = W < 650 ? 4 : 8;
       for (let i = 0; i <= steps; i++) {
@@ -1554,37 +1632,43 @@
     function fft(bins) {
       spectrum = bins;
       draw(bins);
-      waterfall(water, bins, 126);
+      remember("receiver", bins, water.height);
+      waterfall(water, "receiver");
     }
-    function waterfall(canvas, bins, floor) {
-      const ctx = canvas.getContext("2d"),
-        width = canvas.width;
-      ctx.drawImage(canvas, 0, 1);
-      const strip = ctx.createImageData(width, 1);
-      for (let i = 0; i < width; i++) {
-        let peak = -155;
-        for (
-          let j = Math.floor((i * bins.length) / width);
-          j < ((i + 1) * bins.length) / width;
-          j++
-        )
-          peak = Math.max(peak, bins[j]);
-        const v = Math.max(0, Math.min(1, (peak + floor) / 38));
-        strip.data.set(
-          [
-            8 + 245 * Math.max(0, v * 2 - 1),
-            17 + 215 * v,
-            30 + 160 * Math.sin(v * 2.7),
-            255,
-          ],
-          4 * i,
-        );
+    function remember(mode, bins, limit) {
+      if (!histories.has(mode)) histories.set(mode, []);
+      const rows = histories.get(mode);
+      rows.unshift(bins);
+      if (rows.length > limit) rows.pop();
+      if (mode === scaleMode()) $("scaleAuto").disabled = false;
+    }
+    function waterfall(canvas, mode, redraw = false) {
+      const ctx = canvas.getContext("2d"), width = canvas.width;
+      const rows = histories.get(mode) || [];
+      if (redraw) ctx.clearRect(0, 0, width, canvas.height);
+      if (!rows.length) return;
+      if (!redraw) ctx.drawImage(canvas, 0, 1);
+      const { low, high } = levels(mode);
+      const strip = ctx.createImageData(width, redraw ? rows.length : 1);
+      for (let row = 0; row < strip.height; row++) {
+        const bins = rows[row];
+        for (let i = 0; i < width; i++) {
+          let peak = low;
+          for (let j = Math.floor(i * bins.length / width);
+               j < (i + 1) * bins.length / width; j++)
+            peak = Math.max(peak, bins[j]);
+          const v = Math.min(1, (peak - low) / (high - low));
+          const k = 4 * (row * width + i);
+          strip.data[k] = 8 + 245 * Math.max(0, v * 2 - 1);
+          strip.data[k + 1] = 17 + 215 * v;
+          strip.data[k + 2] = 30 + 160 * Math.sin(v * 2.7);
+          strip.data[k + 3] = 255;
+        }
       }
       ctx.putImageData(strip, 0, 0);
     }
     draw([]);
     window.onresize = () => layout();
-    $("scale").onchange = () => layout();
     $("plot").onpointermove = (e) => {
       if (!$("controls").disabled)
         $("cursor").textContent =
@@ -1882,7 +1966,8 @@
     };
     $("resetView").onclick = () => {
       $("water").hidden = false;
-      $("scale").value = "-60";
+      ranges.delete(scaleMode());
+      rescale();
       layout();
     };
     $("bands").onclick = (e) => {
@@ -1909,9 +1994,7 @@
       for (const f of fields) r.insertCell().textContent = f;
       return r;
     }
-    const modes = ["CW", "FT8", "FT4", "WSPR"],
-      detailBins = new Map(),
-      histories = new Map();
+    const modes = ["CW", "FT8", "FT4", "WSPR"];
     function requestedMode() {
       const m = location.hash.slice("#decoder-".length);
       return modes.includes(m) ? m : "CW";
@@ -1926,7 +2009,7 @@
     function renderDetail() {
       if (!decoderWindow || selected === "CW" || $("detailPane").hidden) return;
       const canvas = $("detail"),
-        bins = detailBins.get(selected) || [];
+        bins = histories.get(selected)?.[0] || [];
       const W = canvas.clientWidth,
         H = canvas.clientHeight,
         d = devicePixelRatio || 1;
@@ -1937,14 +2020,7 @@
       g.scale(d, d);
       g.font = "11px monospace";
       const wspr = selected === "WSPR",
-        top = +$("scale").value;
-      const y = (db) => 10 + ((top - db) * (H - 34)) / (top + 155);
-      for (let db = top; db >= -150; db -= H < 130 ? 30 : 20) {
-        g.fillStyle = "#233040";
-        g.fillRect(0, y(db), W, 1);
-        g.fillStyle = "#91a9bc";
-        g.fillText(db, 4, y(db) + 4);
-      }
+        y = levelGrid(g, W, H, selected);
       const steps = wspr ? 4 : 6;
       for (let i = 0; i <= steps; i++) {
         const x = (W * i) / steps;
@@ -1982,18 +2058,10 @@
       g.fill();
     }
     function detail(mode, bins) {
-      detailBins.set(mode, bins);
-      if (!histories.has(mode)) {
-        const history = document.createElement("canvas");
-        history.width = 800;
-        history.height = 150;
-        histories.set(mode, history);
-      }
-      const history = histories.get(mode);
-      waterfall(history, bins, 138);
+      remember(mode, bins, $("fall").height);
       if (selected !== mode || $("panels").hidden) return;
       renderDetail();
-      $("fall").getContext("2d").drawImage(history, 0, 0);
+      waterfall($("fall"), mode);
     }
     $("detailPane").onpointermove = (e) => {
       const rect = $("detail").getBoundingClientRect();
@@ -2008,6 +2076,8 @@
     $("detailPane").onpointerleave = () => ($("detailCursor").textContent = "");
     /* RESULTS_JS */
     /* CW_JS */
+    if (decoderWindow) $("help").before($("levels"));
+    syncLevels();
     function view(mode) {
       const changed = mode !== selected;
       selected = mode;
@@ -2025,11 +2095,8 @@
         b.classList.toggle("selected", current);
         b.setAttribute("aria-pressed", String(current));
       }
-      if (changed) {
-        const ctx = $("fall").getContext("2d");
-        ctx.clearRect(0, 0, 800, 150);
-        if (histories.has(mode)) ctx.drawImage(histories.get(mode), 0, 0);
-      }
+      syncLevels();
+      if (changed && !cw) waterfall($("fall"), mode, true);
       if (!cw) {
         $("detailTitle").textContent = mode + " spectrum";
         $("dial").textContent = (modeDial(mode) / 1e6).toFixed(4) + " MHz USB";
@@ -2305,8 +2372,8 @@
       $("focus").replaceChildren();
       clearCW();
       clearReports();
-      detailBins.clear();
       histories.clear();
+      syncLevels();
       $("fall").getContext("2d").clearRect(0, 0, 800, 150);
       w.clearRect(0, 0, 960, 104);
       spectrum = [];

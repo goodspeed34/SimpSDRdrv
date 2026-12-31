@@ -53,6 +53,31 @@ async function test() {
       return lines.map((l) => l.trim().split(/\s+/)[0]);
     }
     const before = workers();
+    await main.waitForSelector("#scaleAuto:enabled");
+    assert.equal(await main.locator("#scale").count(), 0);
+    const limits = (page) => page.evaluate(() =>
+      [$("lowValue").value, $("highValue").value].map(Number),
+    );
+    await main.locator("#scaleLow").press("ArrowRight");
+    assert.deepEqual(await limits(main), [-124, -60]);
+    await main.locator("#scaleHigh").press("Home");
+    assert.deepEqual(await limits(main), [-124, -119]);
+    await main.locator("#scaleLow").press("End");
+    assert.deepEqual(await limits(main), [-124, -119]);
+    const pixels = await main.evaluate(() => {
+      // One transient should not set the scale for the whole band.
+      for (let i = 0; i < 9; i++) fft([-110, -90, i === 8 ? 0 : -70]);
+      const sample = () => w.getImageData(400, 6, 1, 1).data[1];
+      const previous = sample();
+      $("scaleAuto").click();
+      const current = sample();
+      for (let i = 0; i < 10; i++) fft([-150, -30]);
+      return [previous, current];
+    });
+    assert.ok(pixels[0] > 220 && pixels[1] > 120 && pixels[1] < 130);
+    assert.deepEqual(await limits(main), [-115, -65]);
+    if (process.env.MAIN_SCREENSHOT)
+      await main.screenshot({ path: process.env.MAIN_SCREENSHOT });
     const openReports = async () => {
       await main.click('#menus > div > button:text-is("DX Cluster")');
       await main.click("#reportMenu");
@@ -90,6 +115,9 @@ async function test() {
         200
       );
     });
+    await cw.click("#scaleAuto");
+    const cwRange = await limits(cw);
+    assert.ok(cwRange[1] - cwRange[0] >= 30);
     const box = await cw.locator("#cwFall").boundingBox();
     await cw.mouse.click(
       box.x + box.width / 2,
@@ -114,6 +142,13 @@ async function test() {
     for (const mode of ["FT8", "FT4", "WSPR", "CW"]) {
       await cw.click('#focus [data-mode="' + mode + '"]');
       await cw.waitForFunction((m) => selected === m, mode);
+      if (mode === "CW") assert.deepEqual(await limits(cw), cwRange);
+      else {
+        assert.deepEqual(await limits(cw), [-125, -60]);
+        await cw.click("#scaleAuto");
+        const [low, high] = await limits(cw);
+        assert.ok(low >= -155 && high <= 0 && high - low >= 30);
+      }
     }
     assert.deepEqual(workers(), before);
     await cw.close();

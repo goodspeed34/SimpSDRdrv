@@ -26,6 +26,7 @@ const cwChart = (() => {
     Math.max(hz - rate / 2 + 1, Math.min(hz + rate / 2 - 1, f));
 
   function colors() {
+    const { low, high } = levels("CW");
     const stops = [
       [3, 33, 43],
       [0, 104, 135],
@@ -34,15 +35,7 @@ const cwChart = (() => {
       [255, 84, 12],
     ];
     for (let i = 0; i <= 80; i++) {
-      const v =
-        4 *
-        Math.min(
-          1,
-          Math.max(
-            0,
-            (2 * i - 160 - $("cwFloor").value) / +$("cwContrast").value,
-          ),
-        );
+      const v = 4 * Math.min(1, Math.max(0, (2 * i - 160 - low) / (high - low)));
       const j = Math.min(3, Math.floor(v));
       for (let k = 0; k < 3; k++)
         palette[4 * i + k] =
@@ -152,6 +145,7 @@ const cwChart = (() => {
     const g = scope.getContext("2d"),
       w = scope.width,
       h = scope.height;
+    const { low, high } = levels("CW");
     const x = (f) => w * (0.5 + (f - hz) / rate);
     g.clearRect(0, 0, w, h);
     g.fillStyle = "#15434e";
@@ -161,7 +155,7 @@ const cwChart = (() => {
     bins.forEach((v, i) =>
       g.lineTo(
         (w * i) / bins.length,
-        Math.max(0, ((-v - 25) * (h - 17)) / 125),
+        (h - 17) * Math.max(0, Math.min(1, (high - v) / (high - low))),
       ),
     );
     g.stroke();
@@ -207,6 +201,7 @@ const cwChart = (() => {
       const line = e.data.slice(split + 1);
       if (line.length !== rate / 10) return;
       history.push(line);
+      if (showing()) $("scaleAuto").disabled = false;
       if (history.length > 900) history.shift();
       waterfall(false);
     };
@@ -272,10 +267,6 @@ const cwChart = (() => {
   };
   $("cwSpan").onchange = () => move(locked?.freq || center);
   $("cwLabels").onchange = update;
-  $("cwFloor").oninput = $("cwContrast").oninput = () => {
-    colors();
-    waterfall(true);
-  };
   $("cwSize").oninput = () =>
     ($("transcript").style.fontSize = $("cwSize").value + "px");
   $("cwCalls").onclick = () => $("cwList").showModal();
@@ -325,6 +316,19 @@ const cwChart = (() => {
   return {
     sync,
     update,
+    hasSamples: () => history.length > 0,
+    samples() {
+      const start = Math.max(0, Math.round((rate / 2 + center - hz - span() / 2) / 10));
+      const end = Math.round((rate / 2 + center - hz + span() / 2) / 10);
+      return history.slice(-9).map((line) =>
+        Array.from(line.slice(start, end), (c) => 2 * (c.charCodeAt(0) - 33) - 160),
+      );
+    },
+    rescale() {
+      colors();
+      waterfall(true);
+      bandScope();
+    },
     scope(data) {
       bins = data;
       bandScope();
@@ -339,6 +343,7 @@ const cwChart = (() => {
     reset() {
       center = 0;
       history.length = 0;
+      if (showing()) $("scaleAuto").disabled = true;
       bins = [];
       peak = fastest = 0;
       seen.clear();

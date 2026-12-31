@@ -54,7 +54,7 @@ Open **DX Cluster → Spot reporting…**. Enter your receiver callsign and four
 
 ## Using the receiver
 
-The main spectrum uses a fixed vertical scale. Select **Scale** to change the upper limit. The blue shading marks the nominal CW range. Green, violet and amber mark FT8, FT4 and WSPR. Point to a trace to read the frequency.
+Drag **Low** and **High** to set the spectrum limits and waterfall colors in dBFS. **Auto** fits both limits once to recent signal levels and holds them steady. It becomes available when samples arrive. The receiver and each decoder mode keep independent settings for the life of the window. In CW, Auto uses the visible frequency span. The blue shading marks the nominal CW range. Green, violet and amber mark FT8, FT4 and WSPR. Point to a trace to read the frequency.
 
 Click **CW**, **FT8**, **FT4** or **WSPR** to open a separate browser window. You can also open `/#decoder-CW` directly, replacing CW with the desired mode. Closing a page leaves reception, decoding and enabled network services running.
 
