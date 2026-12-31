@@ -1285,7 +1285,7 @@
           <option value="2000" selected>2 kHz</option>
           <option value="5000">5 kHz</option>
           <option value="12000">12 kHz</option>
-          <option value="0">Full band</option>
+          <option value="0">Full CW span</option>
         </select>
         <span id="cwCursor"></span>
         <span class="right">Bandmap</span>
@@ -1490,6 +1490,7 @@
     let hz = 7042000,
       rate = 96000,
       plan = [],
+      cwRange = [0, 0],
       ticket = null,
       active = [],
       tracks = new Map(),
@@ -1586,14 +1587,8 @@
         );
       }
       if (plan.length) {
-        const cwSpan = {
-          7042000: [7000000, 7040000],
-          14054000: [14000000, 14060000],
-          21054000: [21000000, 21060000],
-          28042000: [28000000, 28070000],
-        }[plan[0]];
         const zones = [
-          cwSpan,
+          cwRange,
           [plan[1], plan[1] + 3000],
           [plan[2], plan[2] + 3000],
           [plan[3] + 1400, plan[3] + 1600],
@@ -2111,7 +2106,11 @@
       pendingMode = mode;
       if (!decoderWindow) openDecoder(mode);
       if (!active.includes(mode)) {
-        if (remote || mode === "CW") return;
+        if (remote) return;
+        if (mode === "CW") {
+          send("tune/" + plan[0]);
+          return;
+        }
         let target = modeDial(mode) - 12000;
         if (rate === 96000 && hz >= 24000000 && mode !== "FT8")
           target = 28154000;
@@ -2228,6 +2227,7 @@
       }
     }
     function lock(t, local = true) {
+      if (t && (t.freq < cwRange[0] || t.freq >= cwRange[1])) return;
       if (local) {
         pendingMode = null;
         if (t && !decoderWindow) openDecoder("CW");
@@ -2409,9 +2409,13 @@
       $("notice").textContent = "";
       hz = +a[1];
       rate = +a[2];
-      active = a[5].trim().split(" ");
-      decoding = !!a[5].trim();
-      $("panels").hidden = !decoderWindow || !decoding;
+      active = a[5].trim().split(" ").filter(Boolean);
+      cwRange = a[8].split(",").map(Number);
+      decoding = a[9] === "1";
+      const available = active.find((m) => modes.includes(m));
+      $("panels").hidden = !decoderWindow || !available;
+      if (decoderWindow && decoding && !available)
+        $("notice").textContent = "No decoder in range. Select a mode to tune.";
       if (decoderWindow && !decoding)
         $("notice").textContent =
           "Decoding stopped. Click Start decoding to resume.";
@@ -2437,7 +2441,9 @@
           b.dataset.mode = m;
           b.textContent = bad ? m + " failed" : on ? m : "Tune " + m;
           b.className = on ? "" : "away";
-          b.title = i ? plan[i] / 1000 + " kHz USB" : "Vail wideband CW";
+          b.title = i ? plan[i] / 1000 + " kHz USB"
+            : on ? "Vail CW " + cwRange.map((f) => f / 1000).join("–") + " kHz"
+            : "Tune to the CW band";
           b.onclick = () => choose(m);
           $("focus").append(b);
         });
@@ -2447,7 +2453,7 @@
         : active.filter((m) => modes.includes(m)).length + " modes running";
       const target = active.includes(pendingMode) ? pendingMode : selected;
       if (active.includes(target)) pendingMode = null;
-      view(active.includes(target) || !decoding ? target : "CW");
+      view(active.includes(target) ? target : available || target);
     }
     controls();
     const events = new EventSource("/events");

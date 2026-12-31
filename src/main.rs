@@ -96,6 +96,7 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
         } else {
             96000
         };
+        let cw = skim::cw_span(prefs.hz, rate);
         let mut skim = Skim::new(prefs.hz, rate, prefs.skim);
         let mut audio = if r.is_some() {
             Some(Audio::open(rate)?)
@@ -111,7 +112,7 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
         let mut next = Instant::now();
         loop {
             match rx.try_recv() {
-                Ok(Action::Pin(hz)) if hz == 0 || hz.abs_diff(prefs.hz) < rate / 2 => skim.pin = hz,
+                Ok(Action::Pin(hz)) if hz == 0 || cw.contains(&hz) => skim.pin = hz,
                 Ok(Action::Clear) => {
                     skim.pin = 0;
                     hub.activity("clear".into());
@@ -153,7 +154,7 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
             } else {
                 for (i, p) in iq.chunks_exact_mut(2).enumerate() {
                     let t = (tick as f64 * 0.01 + i as f64 / rate as f64) * std::f64::consts::TAU;
-                    let x = t * 12500.;
+                    let x = t * -12500.;
                     p[0] = (0.001 * x.cos()) as f32;
                     p[1] = (0.001 * x.sin()) as f32;
                 }
@@ -180,13 +181,13 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
             }
             tick += 1;
             chart.push(&iq);
-            if prefs.skim && tick.is_multiple_of(3) && hub.cw_active() {
+            if prefs.skim && !cw.is_empty() && tick.is_multiple_of(3) && hub.cw_active() {
                 hub.cw_column(chart.column(prefs.hz));
             }
             if tick == 1 {
                 let mode = if r.is_some() { "live" } else { "demo" };
                 hub.session(format!(
-                    "{mode}|{}|{rate}|{}|{}|{}|{}|{}",
+                    "{mode}|{}|{rate}|{}|{}|{}|{}|{}|{},{}|{}",
                     prefs.hz,
                     prefs.pad,
                     prefs.filter,
@@ -196,7 +197,10 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
                         .map(u32::to_string)
                         .collect::<Vec<_>>()
                         .join(","),
-                    prefs.tenth_ppm
+                    prefs.tenth_ppm,
+                    cw.start,
+                    cw.end,
+                    u8::from(prefs.skim)
                 ));
             }
             for line in skim.lines() {

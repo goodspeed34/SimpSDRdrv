@@ -25,6 +25,19 @@ pub fn band(hz: u32) -> usize {
         _ => 3,
     }
 }
+// Half-open RF limits shared by Vail, the lock command and the blue overlay.
+const CW_BANDS: [std::ops::Range<u32>; 4] = [
+    7000000..7040000,
+    14000000..14060000,
+    21000000..21060000,
+    28000000..28070000,
+];
+pub fn cw_span(hz: u32, rate: u32) -> std::ops::Range<u32> {
+    let range = &CW_BANDS[band(hz)];
+    let low = range.start.max(hz - rate / 2);
+    let high = range.end.min(hz + rate / 2);
+    low..high.max(low)
+}
 pub fn covered(hz: u32, rate: u32, dial: u32) -> bool {
     dial >= hz - rate / 2 + 1000 && dial + 4000 <= hz + rate / 2 - 1000
 }
@@ -129,7 +142,11 @@ impl Worker {
             if !cfg!(test) {
                 cmd.env("SIMP_CW_REALTIME", "1");
             }
-            cmd.env("SIMP_CW_PIN", "1").args(["--snr", "0"]);
+            let span = cw_span(center, rate);
+            cmd.env("SIMP_CW_PIN", "1")
+                .env("SIMP_CW_LOW", span.start.to_string())
+                .env("SIMP_CW_HIGH", span.end.to_string())
+                .args(["--snr", "0"]);
         }
         #[cfg(windows)]
         {
@@ -208,7 +225,9 @@ impl Skim {
             if !enabled {
                 break;
             }
-            if i != 0 && !covered(hz, rate, BANDS[band(hz)][i]) {
+            if (i == 0 && cw_span(hz, rate).is_empty())
+                || (i != 0 && !covered(hz, rate, BANDS[band(hz)][i]))
+            {
                 continue;
             }
             match Worker::new(i, hz, rate) {
@@ -331,6 +350,17 @@ fn usb(frame: &[C], worker: &mut Worker, inverse: &dyn Fft<f32>) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cw_coverage() {
+        assert_eq!(cw_span(7042000, 96000), 7000000..7040000);
+        assert_eq!(cw_span(7042000, 48000), 7018000..7040000);
+        assert_eq!(cw_span(14054000, 96000), 14006000..14060000);
+        assert_eq!(cw_span(21054000, 48000), 21030000..21060000);
+        assert_eq!(cw_span(28042000, 96000), 28000000..28070000);
+        assert!(cw_span(21114000, 96000).is_empty());
+        assert!(cw_span(28154000, 96000).is_empty());
+        assert!(cw_span(7088000, 96000).is_empty());
+    }
     #[test]
     fn coverage() {
         for (i, b) in BANDS.iter().enumerate() {

@@ -66,7 +66,7 @@ impl State {
             },
             server: running,
             remote,
-            decoding: fields.nth(4).is_some_and(|s| !s.trim().is_empty()),
+            decoding: fields.nth(8) == Some("1"),
         }
     }
     fn entry(&self, item: Item) -> (&'static str, bool) {
@@ -137,7 +137,10 @@ mod tests {
                 mode.starts_with("demo")
             );
         }
-        d.hub.session("live|7042000|96000|0|0|CW FT8".into());
+        // Skimming can be enabled with no mode in the tuned passband.
+        d.hub
+            .session("live|8000000|96000|0|0|||0|7952000,7952000|1".into());
+        assert!(d.hub.desktop_state().decoding);
         assert!(d.hub.desktop_state().connected);
         d.command(Item::Spy);
         assert_eq!(rx.recv().unwrap(), Action::Server(true));

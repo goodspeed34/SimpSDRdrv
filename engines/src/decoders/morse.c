@@ -74,7 +74,7 @@ revise(struct track *t, char *text, long dropped, bool flush)
 
 static void
 collect(vail_api *h, struct track **list, int start, int bins, double step,
-	uint32_t dial, bool flush)
+	double origin, bool flush)
 {
 	for (struct track *t = *list; t; t = t->next)
 		t->seen = false;
@@ -90,7 +90,7 @@ collect(vail_api *h, struct track **list, int start, int bins, double step,
 		int bin = (int)lround((pitch - 200) / 7.8125);
 		if (bin < MARGIN || bin >= MARGIN + STEP || start + bin >= bins)
 			continue;
-		double hz = dial + (start + bin - bins / 2) * step;
+		double hz = origin + (start + bin) * step;
 		if (hz < 1 || hz > UINT32_MAX)
 			continue;
 		for (int k = 0; k < n; k++)
@@ -173,16 +173,20 @@ read_iq(float *samples, size_t need, unsigned rate, uint32_t *target)
 }
 
 static int
-pin(vail_api **engines, int old, uint32_t hz, uint32_t dial, int bins, double step)
+pin(vail_api **engines, int old, uint32_t hz, double origin, int bins, double step)
 {
 	if (old >= 0) {
 		int state = API_State(engines[old]);
 		if (state == API_STATE_LOCKED_PAUSE || state == API_STATE_LOCKED_DECODING)
 			API_PitchLock(engines[old], API_Pitch(engines[old]));
 	}
-	long bin = lround(((double)hz - dial) / step) + bins / 2;
-	if (!hz || bin < 0 || bin >= bins)
+	if (!hz || !bins)
 		return -1;
+	long bin = lround((hz - origin) / step);
+	if (bin < 0)
+		bin = 0;
+	if (bin >= bins)
+		bin = bins - 1;
 	/* Invert collect()'s mapping from the overlapping Vail grids to RF. */
 	int engine = (int)bin / STEP;
 	int pitch = (int)lround(200 + (bin % STEP + MARGIN) * 7.8125);
@@ -209,8 +213,31 @@ main(int argc, char **argv)
 	vail_iq *iq = vail_iq_new(in.rate);
 	if (!iq)
 		return 1;
-	int bins = vail_iq_bins(iq), count = (bins + STEP - 1) / STEP;
+	int total = vail_iq_bins(iq);
 	double step = vail_iq_bin_hz(iq);
+	/* Slice both FFT arrays before the overlapping engines see them.
+	 * Use the same rounded RF labels as collect(), including at the edges. */
+	const char *lo = getenv("SIMP_CW_LOW"), *hi = getenv("SIMP_CW_HIGH");
+	uint32_t low = lo ? strtoul(lo, NULL, 10) : 1;
+	uint32_t high = hi ? strtoul(hi, NULL, 10) : UINT32_MAX;
+	if (low >= high)
+		return 2;
+	int first = 0, stop = total;
+	while (first < total && llround(in.dial + (first - total / 2) * step) < low)
+		first++;
+	while (stop > first && llround(in.dial + (stop - 1 - total / 2) * step) >= high)
+		stop--;
+	double origin = in.dial + (first - total / 2) * step;
+	int bins = stop - first, count = (bins + STEP - 1) / STEP;
+	if (!bins) {
+		/* A sliver of overlap may contain no bin centers. */
+		float discard[1024];
+		hello("morsedec", "CW");
+		while (fread(discard, 1, sizeof(discard), stdin))
+			;
+		vail_iq_free(iq);
+		return ferror(stdin) ? 1 : 0;
+	}
 	vail_api **engines = calloc(count, sizeof(*engines));
 	struct track **tracks = calloc(count, sizeof(*tracks));
 	size_t block = 2 * (vail_iq_hop(iq) + 1);
@@ -222,7 +249,7 @@ main(int argc, char **argv)
 		engines[i] = API_New();
 		if (!engines[i])
 			return 1;
-		API_BinGrid(engines[i], (i * STEP - MARGIN - bins / 2) * step,
+		API_BinGrid(engines[i], (i * STEP - MARGIN + first - total / 2) * step,
 			    step);
 	}
 	_Static_assert(sizeof(float) == 4, "cf32 requires 32-bit float");
@@ -240,8 +267,10 @@ main(int argc, char **argv)
 		size_t need = 2 * vail_iq_hop(iq);
 		size_t got = framed ? read_iq(samples, need, in.rate, &target)
 		                    : fread(samples, sizeof(float), need, stdin);
+		if (target < low || target >= high)
+			target = 0;
 		if (target != previous) {
-			pinned = pin(engines, pinned, target, in.dial, bins, step);
+			pinned = pin(engines, pinned, target, origin, bins, step);
 			previous = target;
 			printf("PIN|%u\n", pinned < 0 ? 0 : target);
 		}
@@ -266,10 +295,10 @@ main(int argc, char **argv)
 			vail_share_effort(engines, count, effort);
 		for (int i = 0; i < count; i++) {
 			int start = i * STEP - MARGIN;
-			feed(engines[i], power, spectrum, start, bins);
+			feed(engines[i], power + first, spectrum + 2 * first, start, bins);
 			if (frame % 8 == 0)
 				collect(engines[i], &tracks[i], start, bins,
-					step, in.dial, false);
+					step, origin, false);
 		}
 		frame++;
 		if (timed && clock_gettime(CLOCK_MONOTONIC, &end) == 0) {
@@ -288,7 +317,7 @@ main(int argc, char **argv)
 	for (int i = 0; i < count; i++) {
 		API_Flush(engines[i], VAIL_FE_DELAY);
 		collect(engines[i], &tracks[i], i * STEP - MARGIN, bins, step,
-			in.dial, true);
+			origin, true);
 		API_Free(engines[i]);
 	}
 	free(tracks);

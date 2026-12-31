@@ -14,16 +14,17 @@ const cwChart = (() => {
   const history = [],
     seen = new Set(),
     palette = new Uint8ClampedArray(81 * 4);
-  const span = () => +$("cwSpan").value || rate;
+  const span = () => Math.min(+$("cwSpan").value || rate, cwRange[1] - cwRange[0]);
   const showing = () =>
     decoderWindow &&
     selected === "CW" &&
+    active.includes("CW") &&
     !$("panels").hidden &&
     !document.hidden;
   const yOf = (f) => (0.5 + (center - f) / span()) * fall.height;
   const freqAt = (y) => Math.round(center + (0.5 - y / fall.height) * span());
   const clamp = (f) =>
-    Math.max(hz - rate / 2 + 1, Math.min(hz + rate / 2 - 1, f));
+    Math.max(cwRange[0], Math.min(cwRange[1] - 1, f));
 
   function colors() {
     const { low, high } = levels("CW");
@@ -148,6 +149,8 @@ const cwChart = (() => {
     const { low, high } = levels("CW");
     const x = (f) => w * (0.5 + (f - hz) / rate);
     g.clearRect(0, 0, w, h);
+    g.fillStyle = "#172a43";
+    g.fillRect(x(cwRange[0]), 0, (w * (cwRange[1] - cwRange[0])) / rate, h);
     g.fillStyle = "#15434e";
     g.fillRect(x(center - span() / 2), 0, (w * span()) / rate, h);
     g.strokeStyle = "#62d6c4";
@@ -175,8 +178,8 @@ const cwChart = (() => {
     }
   }
   function move(f) {
-    const range = (rate - span()) / 2;
-    center = Math.round(Math.max(hz - range, Math.min(hz + range, f)));
+    const half = span() / 2;
+    center = Math.max(cwRange[0] + half, Math.min(cwRange[1] - half, f));
     if (!showing()) return;
     waterfall(true);
     labels();
@@ -192,7 +195,7 @@ const cwChart = (() => {
       c.width = c.clientWidth;
       c.height = c.clientHeight;
     }
-    move(center || hz);
+    move(center || (cwRange[0] + cwRange[1]) / 2);
     if (stream) return;
     stream = new EventSource("/events/cw");
     stream.onmessage = (e) => {

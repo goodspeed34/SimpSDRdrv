@@ -13,7 +13,7 @@ tones = Path(__file__).with_name('tones.txt').read_text().split()
 modes = os.environ.get('SKIM_TEST_MODES', 'ft8 ft4 wspr cw').split()
 
 
-def run(mode, samples, side='usb', rate=12000, framed=False):
+def run(mode, samples, side='usb', rate=12000, framed=False, span=None):
     iq = mode == 'cw'
     name = 'morsedec' if iq else mode + 'dec'
     cmd = ['./SimpSDRdrv', '--decoder', mode.upper()]
@@ -21,6 +21,8 @@ def run(mode, samples, side='usb', rate=12000, framed=False):
     env = dict(os.environ, SKIM_RECEIVER='rx0', SKIM_CENTER_HZ='14000000',
                SKIM_FORMAT='cf32' if iq else 's16le', SKIM_STREAM='iq' if iq else 'af',
                SKIM_SAMPLE_RATE=str(rate), SKIM_SIDEBAND=side)
+    if span:
+        env.update(SIMP_CW_LOW=str(span[0]), SIMP_CW_HIGH=str(span[1]))
     if sys.byteorder != 'little':
         samples.byteswap()
     data = samples.tobytes()
@@ -104,6 +106,12 @@ def cw():
     for offset, call in signals:
         assert call in ''.join(r.split('|')[-1] for r in framed if r.startswith('TEXT|') and
                                abs(int(r.split('|')[2]) - 14000000 - offset) < 15), framed
+    # Replay the same two calls through an unaligned, restricted Vail grid.
+    limited = run('cw', samples, rate=rate, framed=True, span=(14000000, 14006000))
+    rows = [r.split('|') for r in limited if r.startswith('TEXT|')]
+    assert all(14000000 <= int(r[2]) < 14006000 for r in rows), limited
+    assert 'W9XYZ' in ''.join(r[5] for r in rows if abs(int(r[2])-14002800) < 15), limited
+    assert [r for r in limited if r.startswith('PIN|')] == ['PIN|14002800', 'PIN|0']
     channels = {}
     for row in run('cw', samples, rate=rate):
         fields = row.split('|')

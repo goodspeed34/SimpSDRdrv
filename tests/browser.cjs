@@ -105,7 +105,7 @@ async function test() {
     await main.click("#reportStop");
     await second.waitForFunction(() => reportSettings.slice(1, 5).join() === ",,0,0");
     await cw.waitForSelector("#cwFall");
-    await cw.evaluate(() => cwChart.reveal(7054500));
+    await cw.evaluate(() => cwChart.reveal(7029500));
     await cw.waitForFunction(() => {
       const c = $("cwFall");
       return (
@@ -125,10 +125,10 @@ async function test() {
     );
     for (const page of [cw, main, second])
       await page.waitForFunction(
-        () => locked?.confirmed && Math.abs(locked.freq - 7054500) < 10,
+        () => locked?.confirmed && Math.abs(locked.freq - 7029500) < 10,
       );
     await cw.evaluate(() =>
-      decode("CW|TEXT|7|7054500|17|21|CQ CQ DE K1ABC K1ABC K".split("|")),
+      decode("CW|TEXT|7|7029500|17|21|CQ CQ DE K1ABC K1ABC K".split("|")),
     );
     await cw.waitForSelector("#cwMap button");
     assert.match(await cw.innerText("#transcript"), /K1ABC/);
@@ -151,9 +151,20 @@ async function test() {
       }
     }
     assert.deepEqual(workers(), before);
-    await cw.close();
     await second.close();
     assert.deepEqual(workers(), before);
+    // The alternate 15 m window has all digital modes and no CW overlap.
+    await main.evaluate(() => send("tune/21114000"));
+    await cw.waitForFunction(() => hz === 21114000 && selected === "FT8");
+    assert.deepEqual(await cw.evaluate(() => active), ["FT8", "FT4", "WSPR"]);
+    assert.ok(await cw.isHidden("#cwPane"));
+    await cw.click('#focus [data-mode="CW"]');
+    await cw.waitForFunction(() => hz === 21054000 && selected === "CW");
+    assert.deepEqual(await cw.evaluate(() => cwRange), [21006000, 21060000]);
+    await cw.evaluate(() => send("pin/21060000"));
+    await cw.waitForFunction(() => cwChart.hasSamples());
+    assert.equal(await cw.evaluate(() => locked), null);
+    await cw.close();
     assert.deepEqual(errors, []);
     console.log(
       "Shared CW lock, waterfall, transcript, mode switching and worker PIDs verified",

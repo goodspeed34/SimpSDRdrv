@@ -60,10 +60,10 @@ Click **CW**, **FT8**, **FT4** or **WSPR** to open a separate browser window. Yo
 
 ### CW skimmer
 
-One Vail worker decodes the entire passband. The receiver page, CW pages and DX cluster share the same calls and one frequency lock. New pages replay up to 900 recent events for the current tuning. Changing the lock in any page changes it for everyone. **Skimmer → Clear activity** resets the shared history and lock.
+One Vail worker decodes only the blue CW span within the captured passband. The limits are 7.000–7.040, 14.000–14.060, 21.000–21.060 and 28.000–28.070 MHz, with the upper edge excluded. When the receiver misses that span, Vail stops and **Tune CW** returns to the band's primary center. The receiver page, CW pages and DX cluster share the same calls and one frequency lock. New pages replay up to 900 recent events for the current tuning. Changing the lock in any page changes it for everyone. **Skimmer → Clear activity** resets the shared history and lock.
 
 - Click a trace or station label to lock and read its transcript. Shift-click to pin the exact frequency. Press **Esc** to unpin. Click inside the transcript to pause scrolling while reading.
-- The waterfall shows frequency vertically and time horizontally. Drag or scroll to pan. Click the band scope to jump to a different part of the passband. Span, colors and transcript font are local display settings.
+- The waterfall shows frequency vertically and time horizontally. Drag or scroll to pan. Click the band scope to move within the CW span. **Full CW span** shows the entire portion being decoded. Span, colors and transcript font are local display settings.
 - **F2** toggles decoding for all modes. **F3** toggles the scope, **F4** lists stations and **F5** opens statistics. **Ctrl+F** tunes the V7. **QSY** tunes to the selected station if the driver owns tuning.
 
 ### Digital results

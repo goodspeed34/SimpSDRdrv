@@ -72,7 +72,7 @@ fn failed_cw_worker_leaves_digital_slots_running() {
     let ids = |s: &Skim| s.workers.iter().map(|w| w.child.id()).collect::<Vec<_>>();
     let before = ids(&skim);
     assert_eq!(before.len(), 4);
-    skim.pin = 7054500;
+    skim.pin = 7029500;
     skim.workers[0].child.kill().unwrap();
     skim.workers[0].child.wait().unwrap();
     let mut failed = None;
@@ -96,6 +96,6 @@ fn failed_cw_worker_leaves_digital_slots_running() {
             .output
             .recv_timeout(std::time::Duration::from_secs(5))
             .unwrap(),
-        "CW|PIN|7054500"
+        "CW|PIN|7029500"
     );
 }

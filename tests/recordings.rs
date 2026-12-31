@@ -33,6 +33,10 @@ fn replay() {
     let mut record = |line: String| {
         let i = MODES.iter().position(|m| line.starts_with(m)).unwrap();
         if line.contains("|TEXT|") || line.contains("|MSG|") {
+            if i == 0 {
+                let freq = line.split('|').nth(3).unwrap().parse::<u32>().unwrap();
+                assert!(cw_span(hz, 96000).contains(&freq), "{line}");
+            }
             counts[i] += 1;
             if i == 1
                 && let Some(t @ 0..=1) = line
