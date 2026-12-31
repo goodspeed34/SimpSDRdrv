@@ -127,6 +127,29 @@ async function test() {
       await page.waitForFunction(
         () => locked?.confirmed && Math.abs(locked.freq - 7029500) < 10,
       );
+    await main.waitForSelector(".marker.locked");
+    const checkMarker = async () => {
+      const marker = await main.locator(".marker.locked").boundingBox();
+      const scope = await main.locator("#scope").boundingBox();
+      assert.equal(marker.y, scope.y);
+      assert.ok(marker.height > 0 && marker.height <= scope.height - 20);
+      if (await main.isVisible("#water")) {
+        const water = await main.locator("#water").boundingBox();
+        const hit = await main.evaluate(
+          ([x, y]) => document.elementFromPoint(x, y).id,
+          [marker.x + marker.width / 2, water.y + 4],
+        );
+        assert.equal(hit, "water");
+      }
+    };
+    await checkMarker();
+    await main.evaluate(() => $("waterMenu").click());
+    await checkMarker();
+    await main.evaluate(() => $("waterMenu").click());
+    await checkMarker();
+    await main.setViewportSize({ width: 900, height: 640 });
+    await checkMarker();
+    await main.setViewportSize({ width: 1120, height: 720 });
     await cw.evaluate(() =>
       decode("CW|TEXT|7|7029500|17|21|CQ CQ DE K1ABC K1ABC K".split("|")),
     );

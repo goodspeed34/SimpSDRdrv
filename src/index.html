@@ -328,9 +328,13 @@
       min-height: 0;
       background: #080e17;
     }
-    #scope {
+    #spectrumPane {
+      position: relative;
       flex: 3;
-      height: 0;
+      min-height: 0;
+    }
+    #scope {
+      height: 100%;
     }
     #water {
       flex: 2;
@@ -583,7 +587,7 @@
     }
     #markers {
       position: absolute;
-      inset: 0;
+      inset: 0 0 21px; /* Leave the frequency axis clear. */
       pointer-events: none;
       overflow: hidden;
     }
@@ -1248,9 +1252,11 @@
       </div>
     </div>
     <div id="plot">
-      <canvas id="scope"></canvas
-      ><canvas id="water" width="960" height="104"></canvas>
-      <div id="markers"></div>
+      <div id="spectrumPane">
+        <canvas id="scope"></canvas>
+        <div id="markers"></div>
+      </div>
+      <canvas id="water" width="960" height="104"></canvas>
       <div id="notice" role="status">Looking for SimpSDR V7…</div>
     </div>
     <div class="row">
