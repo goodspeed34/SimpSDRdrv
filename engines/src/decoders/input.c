@@ -53,9 +53,12 @@ void
 hello(const char *name, const char *mode)
 {
 #ifdef _WIN32
-    _setmode(_fileno(stdin), _O_BINARY);
-#endif
+	_setmode(_fileno(stdin), _O_BINARY);
+	/* The Windows CRT treats line buffering as full buffering on pipes. */
+	setvbuf(stdout, NULL, _IONBF, 0);
+#else
 	setvbuf(stdout, NULL, _IOLBF, 0);
+#endif
 	printf("HELLO|1|%s|%s\n", name, mode);
 }
 bool

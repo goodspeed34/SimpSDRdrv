@@ -49,6 +49,8 @@ unsafe extern "C" {
     fn Pa_Initialize() -> i32;
     fn Pa_Terminate() -> i32;
     fn Pa_GetDeviceCount() -> i32;
+    #[cfg(windows)]
+    fn Pa_HostApiTypeIdToHostApiIndex(ty: i32) -> i32;
     fn Pa_GetDeviceInfo(i: i32) -> *const Info;
     fn Pa_OpenStream(
         s: *mut Handle,
@@ -90,12 +92,15 @@ impl Radio {
             let mut path = ptr::null();
             let mut count = 0;
             while let Some(d) = p.as_ref() {
-                if !d.product.is_null()
-                    && b"SimpSDR v7\0"
-                        .iter()
-                        .enumerate()
-                        .all(|(i, &b)| *d.product.add(i) == b as Wide)
-                {
+                // HIDAPI on Windows returns the composite interface name.
+                let matches = |name: &[u8]| {
+                    !d.product.is_null()
+                        && name
+                            .iter()
+                            .enumerate()
+                            .all(|(i, &b)| *d.product.add(i) == b as Wide)
+                };
+                if matches(b"SimpSDR v7\0") || (cfg!(windows) && matches(b"SimpSDR Control\0")) {
                     count += 1;
                     path = d.path;
                 }
@@ -143,6 +148,30 @@ impl Radio {
         Ok(s.trim_end_matches(['\0', '\r', '\n']).to_owned())
     }
 }
+// Windows exposes the USB audio interface string inside a localized
+// endpoint name, sometimes with a numeric prefix after changing USB ports.
+#[cfg(windows)]
+fn iq_capture(name: &str) -> bool {
+    let label = name
+        .strip_suffix(')')
+        .and_then(|s| s.rsplit_once('('))
+        .map_or(name, |(_, label)| label);
+    label == "iq capture"
+        || label.split_once("- ").is_some_and(|(n, rest)| {
+            !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && rest == "iq capture"
+        })
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_audio_names() {
+    assert!(iq_capture("麦克风 (2- iq capture)"));
+    assert!(iq_capture("microphone (iq capture)"));
+    assert!(iq_capture("iq capture"));
+    assert!(!iq_capture("microphone (other iq capture)"));
+    assert!(!iq_capture("microphone (realtek audio)"));
+}
+
 pub struct InputStream(Handle);
 impl Drop for InputStream {
     fn drop(&mut self) {
@@ -162,6 +191,8 @@ impl InputStream {
                 return Err("Cannot start audio service.");
             }
             let mut stream = Self(ptr::null_mut());
+            #[cfg(windows)]
+            let wasapi = Pa_HostApiTypeIdToHostApiIndex(13); // paWASAPI
             for i in 0..Pa_GetDeviceCount() {
                 let Some(info) = Pa_GetDeviceInfo(i).as_ref() else {
                     continue;
@@ -170,6 +201,11 @@ impl InputStream {
                     continue;
                 }
                 let name = CStr::from_ptr(info.name).to_string_lossy().to_lowercase();
+                #[cfg(windows)]
+                if info.host != wasapi || !(iq_capture(&name) || name.contains("simpsdr v7")) {
+                    continue;
+                }
+                #[cfg(not(windows))]
                 if !name.contains("simpsdr v7") {
                     continue;
                 }
