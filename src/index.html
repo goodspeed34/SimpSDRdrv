@@ -2297,6 +2297,7 @@
         filterMessages();
         return;
       }
+      if (a[0] === "cw-reset") return clearCW();
       if (a[0] === "clear") {
         clearCW();
         clearReports();

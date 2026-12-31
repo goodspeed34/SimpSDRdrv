@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "input.h"
 #include "vail.h"
+#include <time.h>
 
 /* A 128-bin engine searches its inner bins. Give adjacent engines overlap
  * but assign each RF bin to exactly one output slice. */
@@ -228,6 +229,11 @@ main(int argc, char **argv)
 	const uint16_t one = 1;
 	unsigned frame = 0, silent = 0;
 	const bool framed = getenv("SIMP_CW_PIN") != NULL;
+	/* Measure DSP only, excluding the wait for IQ. Leave headroom for
+	 * bursts on busy bands and restore weak-signal effort gradually. */
+	const bool adaptive = getenv("SIMP_CW_REALTIME") != NULL;
+	int effort = 16000;
+	double work = 0, duration = 0;
 	uint32_t target = 0, previous = 0;
 	int pinned = -1;
 	for (;;) {
@@ -252,10 +258,12 @@ main(int argc, char **argv)
 				memcpy(&samples[j], &bits, 4);
 			}
 		}
+		struct timespec begin, end;
+		bool timed = adaptive && clock_gettime(CLOCK_MONOTONIC, &begin) == 0;
 		const float *power = vail_iq_process(iq, samples);
 		const float *spectrum = vail_iq_complex(iq);
 		if (frame % 8 == 0)
-			vail_share_effort(engines, count, 16000);
+			vail_share_effort(engines, count, effort);
 		for (int i = 0; i < count; i++) {
 			int start = i * STEP - MARGIN;
 			feed(engines[i], power, spectrum, start, bins);
@@ -264,6 +272,18 @@ main(int argc, char **argv)
 					step, in.dial, false);
 		}
 		frame++;
+		if (timed && clock_gettime(CLOCK_MONOTONIC, &end) == 0) {
+			work += (end.tv_sec - begin.tv_sec) +
+			        (end.tv_nsec - begin.tv_nsec) * 1e-9;
+			duration += (double)need / (2 * in.rate);
+			if (frame % 16 == 0) {
+				if (work > 0.85 * duration)
+					effort = (int)fmax(1500, effort * 0.70 * duration / work);
+				else if (work < 0.65 * duration && effort < 16000)
+					effort = (int)fmin(16000, effort + 500);
+				duration = work = 0;
+			}
+		}
 	}
 	for (int i = 0; i < count; i++) {
 		API_Flush(engines[i], VAIL_FE_DELAY);

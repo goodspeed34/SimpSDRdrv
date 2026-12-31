@@ -162,13 +162,17 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
                 break;
             }
             // An overloaded decoder must not tear down the USB stream or SpyServer.
-            if let Err(err) = skim.process(&iq) {
-                eprintln!("{err}");
-                hub.cluster_event(cluster::Event::Reset);
-                drop(skim);
-                skim = Skim::new(prefs.hz, rate, prefs.skim);
-                tick = 0;
-                next = Instant::now();
+            if let Err(mode) = skim.process(&iq) {
+                eprintln!("{} decoder stalled. Restarting…", skim::MODES[mode]);
+                if let Err(err) = skim.restart(mode, prefs.hz, rate) {
+                    eprintln!("Decoder launch failed: {err}");
+                    drop(skim);
+                    skim = Skim::new(prefs.hz, rate, prefs.skim);
+                    tick = 0;
+                    next = Instant::now();
+                } else if mode == 0 {
+                    hub.activity("cw-reset".into());
+                }
             }
             tick += 1;
             chart.push(&iq);
@@ -177,7 +181,7 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
             }
             if tick == 1 {
                 let mode = if r.is_some() { "live" } else { "demo" };
-                hub.state(format!(
+                hub.session(format!(
                     "{mode}|{}|{rate}|{}|{}|{}|{}|{}",
                     prefs.hz,
                     prefs.pad,
@@ -292,11 +296,12 @@ fn main() -> std::io::Result<()> {
     native::dispatch();
     let (tx, rx) = mpsc::sync_channel(8);
     let hub = Hub(Arc::new(Mutex::new(Default::default())));
-    hub.start_cluster();
     let demo = std::env::args().any(|x| x == "--demo");
     let worker = hub.clone();
-    thread::spawn(move || run(worker, rx, demo));
-    web::serve(hub, tx)
+    web::serve(hub, tx, move || {
+        worker.start_cluster();
+        thread::spawn(move || run(worker, rx, demo));
+    })
 }
 #[cfg(test)]
 mod tests {

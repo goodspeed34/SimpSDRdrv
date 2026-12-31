@@ -65,3 +65,37 @@ fn wideband_decode() {
         );
     }
 }
+
+#[test]
+fn failed_cw_worker_leaves_digital_slots_running() {
+    let mut skim = Skim::new(7042000, 96000, true);
+    let ids = |s: &Skim| s.workers.iter().map(|w| w.child.id()).collect::<Vec<_>>();
+    let before = ids(&skim);
+    assert_eq!(before.len(), 4);
+    skim.pin = 7054500;
+    skim.workers[0].child.kill().unwrap();
+    skim.workers[0].child.wait().unwrap();
+    let mut failed = None;
+    for _ in 0..100 {
+        if let Err(mode) = skim.process(&[0.; 1920]) {
+            failed = Some(mode);
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert_eq!(failed, Some(0));
+    skim.restart(0, 7042000, 96000).unwrap();
+    let after = ids(&skim);
+    assert_ne!(before[0], after[0]);
+    assert_eq!(&before[1..], &after[1..]);
+    for _ in 0..10 {
+        skim.process(&[0.; 1920]).unwrap();
+    }
+    assert_eq!(
+        skim.workers[0]
+            .output
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap(),
+        "CW|PIN|7054500"
+    );
+}

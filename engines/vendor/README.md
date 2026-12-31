@@ -8,7 +8,8 @@ and line endings are normalized. License identifiers were added where absent.
 * [Vail](https://github.com/TheRealKamisama/vail-decoder/tree/08d14ffd5ef28e88fcb0ce888684fbd5c5b656c7)
   provides the CW and IQ engine under GPL-3.0-or-later. The bundled copy
   clamps language-model odds before integer conversion and reorders an
-  equivalent loop condition for Clang.
+  equivalent loop condition for Clang. The new-channel search allowance
+  scales with the live CW workload budget on busy bands.
 * [ft8_lib](https://github.com/kgoba/ft8_lib/tree/9fec6ca39886edbf96f4f5e71edc76da5074e871)
   provides FT8 and FT4 under MIT. Its KISS FFT backend uses BSD-3-Clause.
   The build uses the portable message code from SkimMasterGo, with adjusted

@@ -17,8 +17,8 @@ pub struct Data {
     pll: String,
     history: VecDeque<String>,
     pin: Option<String>,
-    clients: Vec<SyncSender<String>>,
-    cw: Vec<SyncSender<Arc<str>>>,
+    clients: Vec<Arc<SyncSender<String>>>,
+    cw: Vec<Arc<SyncSender<Arc<str>>>>,
 }
 #[derive(Clone)]
 pub struct Hub(pub Arc<Mutex<Data>>);
@@ -69,8 +69,16 @@ impl Hub {
         }
     }
     pub fn state(&self, s: String) {
+        self.update(s, false);
+    }
+    // A replacement Vail worker starts numbering tracks from scratch even
+    // when every receiver setting is unchanged.
+    pub fn session(&self, s: String) {
+        self.update(s, true);
+    }
+    fn update(&self, s: String, restart: bool) {
         let mut d = self.0.lock().unwrap();
-        if s != d.state {
+        if restart || s != d.state {
             if let Some(tx) = &d.spots {
                 let _ = tx.try_send(cluster::Event::Reset);
             }
@@ -87,12 +95,22 @@ impl Hub {
         if let Some(tx) = &d.spots {
             let _ = tx.try_send(if line == "clear" {
                 cluster::Event::Clear
+            } else if line == "cw-reset" {
+                cluster::Event::Reset
             } else {
                 cluster::Event::Decode(line.clone())
             });
         }
         if line == "clear" {
             d.history.clear();
+            d.pin = None;
+        } else if line == "cw-reset" {
+            d.history.retain(|item| {
+                !item
+                    .splitn(3, '|')
+                    .nth(2)
+                    .is_some_and(|line| line.starts_with("CW|"))
+            });
             d.pin = None;
         } else if line.starts_with("CW|PIN|") {
             d.pin = Some(line.clone());
@@ -165,6 +183,21 @@ fn route(headers: &str, host: &str, tx: &SyncSender<Action>, hub: &Hub) -> u16 {
         }
     }
 }
+// Unsubscribe on every exit, including a failed initial write while the
+// receiver is idle. A weak reference lets a full queue disconnect the reader.
+struct Subscription<'a, T> {
+    hub: &'a Hub,
+    sender: std::sync::Weak<SyncSender<T>>,
+    list: fn(&mut Data) -> &mut Vec<Arc<SyncSender<T>>>,
+}
+impl<T> Drop for Subscription<'_, T> {
+    fn drop(&mut self) {
+        if let Some(sender) = self.sender.upgrade() {
+            (self.list)(&mut self.hub.0.lock().unwrap())
+                .retain(|other| !Arc::ptr_eq(other, &sender));
+        }
+    }
+}
 fn handle(
     stream: impl Read + Write,
     host: &str,
@@ -199,6 +232,12 @@ fn handle(
         ),
         203 => {
             let (tx, rx) = std::sync::mpsc::sync_channel(4);
+            let tx = Arc::new(tx);
+            let _subscription = Subscription {
+                hub: &hub,
+                sender: Arc::downgrade(&tx),
+                list: |d| &mut d.cw,
+            };
             hub.0.lock().unwrap().cw.push(tx);
             write!(
                 out,
@@ -215,6 +254,12 @@ fn handle(
         }
         201 => {
             let (sender, rx) = std::sync::mpsc::sync_channel(128);
+            let sender = Arc::new(sender);
+            let _subscription = Subscription {
+                hub: &hub,
+                sender: Arc::downgrade(&sender),
+                list: |d| &mut d.clients,
+            };
             let history = {
                 let mut d = hub.0.lock().unwrap();
                 let mut initial = vec![d.state.clone(), format!("pll|{}", d.pll)];
@@ -247,7 +292,7 @@ fn handle(
         n => write!(out, "HTTP/1.1 {n} Response\r\nConnection: close\r\n\r\n"),
     }
 }
-pub fn serve(hub: Hub, tx: SyncSender<Action>) -> io::Result<()> {
+pub fn serve(hub: Hub, tx: SyncSender<Action>, start: impl FnOnce()) -> io::Result<()> {
     let mut args = std::env::args().skip(1);
     let mut port = 0u16;
     let mut browser = false;
@@ -267,15 +312,22 @@ pub fn serve(hub: Hub, tx: SyncSender<Action>) -> io::Result<()> {
     let listener = TcpListener::bind(("127.0.0.1", port))?;
     let host = listener.local_addr()?.to_string();
     let url = format!("http://{host}/");
+    start();
     println!("SimpSDR V7   {url}");
     let server = thread::spawn(move || {
+        let connections = Arc::new(());
         for mut stream in listener.incoming().flatten() {
+            if Arc::strong_count(&connections) > 64 {
+                continue;
+            }
+            let connection = connections.clone();
             let hub = hub.clone();
             let tx = tx.clone();
             let host = host.clone();
             let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
             let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
-            thread::spawn(move || {
+            let _ = thread::Builder::new().spawn(move || {
+                let _connection = connection;
                 let _ = handle(&mut stream, &host, hub, tx);
             });
         }
@@ -296,6 +348,42 @@ pub fn serve(hub: Hub, tx: SyncSender<Action>) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn idle_sse_disconnects_are_removed() {
+        let hub = Hub(Arc::default());
+        let (tx, _rx) = std::sync::mpsc::sync_channel(1);
+        for path in ["/events", "/events/cw"] {
+            let request = format!("GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n");
+            // Fixed-size cursor has no space for the response.
+            let mut bytes = request.into_bytes();
+            let stream = io::Cursor::new(bytes.as_mut_slice());
+            assert!(handle(stream, "localhost", hub.clone(), tx.clone()).is_err());
+        }
+        assert!(!hub.cw_active());
+        assert!(hub.0.lock().unwrap().clients.is_empty());
+    }
+    #[test]
+    fn cw_restart_keeps_digital_replay() {
+        let hub = Hub(Arc::default());
+        hub.activity("FT8|MSG|7075000|-4|0.1|test".into());
+        hub.activity("CW|PIN|7005000".into());
+        hub.activity("CW|TEXT|1|7005000|3|22|CQ".into());
+        hub.activity("cw-reset".into());
+        let d = hub.0.lock().unwrap();
+        assert!(d.pin.is_none());
+        assert_eq!(d.history.len(), 1);
+        assert!(d.history[0].contains("|FT8|"));
+    }
+    #[test]
+    fn same_frequency_restart_expires_track_ids() {
+        let hub = Hub(Arc::default());
+        hub.session("live|7042000".into());
+        hub.activity("CW|PIN|7005000".into());
+        hub.activity("CW|TEXT|1|7005000|3|22|CQ".into());
+        hub.session("live|7042000".into());
+        let d = hub.0.lock().unwrap();
+        assert!(d.history.is_empty() && d.pin.is_none());
+    }
     #[test]
     fn decoder_replay_is_bounded_and_follows_tuning() {
         let hub = Hub(Arc::default());

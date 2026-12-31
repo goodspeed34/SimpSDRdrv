@@ -98,6 +98,7 @@ struct Worker {
     detail: Option<Detail>,
     child: Child,
     input: SyncSender<Vec<u8>>,
+    output: Receiver<String>,
     mode: usize,
     tail: [C; 120],
     phase: i32,
@@ -111,7 +112,7 @@ impl Drop for Worker {
     }
 }
 impl Worker {
-    fn new(mode: usize, center: u32, rate: u32, tx: SyncSender<String>) -> io::Result<Self> {
+    fn new(mode: usize, center: u32, rate: u32) -> io::Result<Self> {
         let iq = mode == 0;
         let dial = if iq {
             center
@@ -125,6 +126,9 @@ impl Worker {
         let mut cmd = Command::new(exe);
         cmd.args(["--decoder", MODES[mode]]);
         if iq {
+            if !cfg!(test) {
+                cmd.env("SIMP_CW_REALTIME", "1");
+            }
             cmd.env("SIMP_CW_PIN", "1").args(["--snr", "0"]);
         }
         #[cfg(windows)]
@@ -148,6 +152,7 @@ impl Worker {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()?;
+        let (tx, output) = mpsc::sync_channel(512);
         let mut writer = child.stdin.take().unwrap();
         let reader = io::BufReader::new(child.stdout.take().unwrap());
         let (input, rx) = mpsc::sync_channel::<Vec<u8>>(50);
@@ -160,12 +165,13 @@ impl Worker {
         });
         thread::spawn(move || {
             for line in reader.lines().map_while(Result::ok) {
-                if line.starts_with("PIN|")
+                if (line.starts_with("PIN|")
                     || line.starts_with("TEXT|")
                     || line.starts_with("MSG|")
-                    || line.starts_with("END|")
+                    || line.starts_with("END|"))
+                    && tx.send(format!("{}|{}", MODES[mode], line)).is_err()
                 {
-                    let _ = tx.try_send(format!("{}|{}", MODES[mode], line));
+                    break;
                 }
             }
         });
@@ -173,6 +179,7 @@ impl Worker {
             detail: (!iq).then(|| Detail::new(mode == 3)),
             child,
             input,
+            output,
             mode,
             tail: [C::default(); 120],
             phase: 0,
@@ -184,7 +191,6 @@ impl Worker {
 
 pub struct Skim {
     workers: Vec<Worker>,
-    rx: Receiver<String>,
     fft: Arc<dyn Fft<f32>>,
     inverse: Arc<dyn Fft<f32>>,
     window: Vec<f32>,
@@ -196,7 +202,6 @@ pub struct Skim {
 }
 impl Skim {
     pub fn new(hz: u32, rate: u32, enabled: bool) -> Self {
-        let (tx, rx) = mpsc::sync_channel(512);
         let mut workers = vec![];
         let mut modes = String::new();
         for (i, m) in MODES.iter().enumerate() {
@@ -206,7 +211,7 @@ impl Skim {
             if i != 0 && !covered(hz, rate, BANDS[band(hz)][i]) {
                 continue;
             }
-            match Worker::new(i, hz, rate, tx.clone()) {
+            match Worker::new(i, hz, rate) {
                 Ok(w) => {
                     workers.push(w);
                     modes += &format!("{m} ")
@@ -221,7 +226,6 @@ impl Skim {
         let mut plan = FftPlanner::new();
         Self {
             workers,
-            rx,
             fft: plan.plan_fft_forward(n),
             inverse: plan.plan_fft_inverse(240),
             window: (0..n)
@@ -234,7 +238,7 @@ impl Skim {
             modes,
         }
     }
-    pub fn process(&mut self, iq: &[f32]) -> Result<(), &'static str> {
+    pub fn process(&mut self, iq: &[f32]) -> Result<(), usize> {
         let n = self.frame.len();
         for (i, p) in iq.chunks_exact(2).enumerate() {
             self.frame[i] = self.prev[i] * self.window[i];
@@ -246,6 +250,7 @@ impl Skim {
         for (p, b) in self.peak.iter_mut().zip(self.frame.chunks_exact(2)) {
             *p = p.max(b[0].norm_sqr()).max(b[1].norm_sqr());
         }
+        let mut result = Ok(());
         for w in &mut self.workers {
             let bytes = if w.mode == 0 {
                 self.pin
@@ -257,16 +262,25 @@ impl Skim {
                 usb(&self.frame, w, &*self.inverse)
             };
             #[cfg(test)]
-            w.input.send(bytes).map_err(|_| "Decoder stopped")?;
+            let failed = w.input.send(bytes).is_err();
             #[cfg(not(test))]
-            w.input
-                .try_send(bytes)
-                .map_err(|_| "Decoder stalled. Restarting…")?;
+            let failed = w.input.try_send(bytes).is_err();
+            if failed && result.is_ok() {
+                result = Err(w.mode);
+            }
         }
+        result
+    }
+    // Each worker owns its output queue. Dropping it also discards late
+    // lines from the old process before track IDs can be reused.
+    pub fn restart(&mut self, mode: usize, hz: u32, rate: u32) -> io::Result<()> {
+        let index = self.workers.iter().position(|w| w.mode == mode).unwrap();
+        drop(self.workers.remove(index));
+        self.workers.insert(index, Worker::new(mode, hz, rate)?);
         Ok(())
     }
     pub fn lines(&self) -> impl Iterator<Item = String> + '_ {
-        self.rx.try_iter()
+        self.workers.iter().flat_map(|w| w.output.try_iter())
     }
     pub fn details(&self) -> impl Iterator<Item = String> + '_ {
         self.workers.iter().filter_map(|w| {

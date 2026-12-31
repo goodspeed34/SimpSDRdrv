@@ -109,3 +109,5 @@ node tests/browser.cjs  # optional Linux test with playwright-core and CHROMIUM 
 Tests include an accelerated two-minute wideband I/Q fixture, separate decoder fixtures, command validation, boot image structure and a temporary boot volume. No test writes to physical firmware.
 
 Decoder adapters, the band plan and test vectors were adapted from the local openskimd project. The adapters use standalone version and number parsing and Windows binary input. See [decoder sources and licenses](engines/vendor/README.md) and [GPL terms](engines/COPYING). The CW fixture runs at 96 kHz.
+
+See the [review and recorded IQ tests](AUDIT.md) for the optional replay harness, FT8 reference comparison and remaining limitations.

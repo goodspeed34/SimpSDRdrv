@@ -1011,7 +1011,10 @@ void jbm_share_effort(Jbm **ms, int n, int hypotheses)
     int e, i, few;
     float each = fair_share(ms, n, (float)hypotheses, &few);
     for (e = 0; e < n; e++) {
-        float sum = JBM_EFFORT_NEW;
+        /* SimpSDRdrv: 128 slices at 96 kHz. A fixed new-channel
+         * allowance per slice defeats throttling on a crowded band.
+         * Preserve the original allowance at full search effort. */
+        float sum = JBM_EFFORT_NEW * fminf(1.0f, hypotheses / 16000.0f);
         for (i = 0; i < ms[e]->b->nChannels; i++) {
             const JbmChannel *j = ms[e]->b->channels[i]->joint;
             sum += (j->content ? j->wants : each) * j->part * (float)j->steps;
