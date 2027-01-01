@@ -1416,7 +1416,7 @@
                 <th>Station</th>
                 <th>dB</th>
                 <th>WPM</th>
-                <th>DXCC · Continent · CQ</th><th>Confidence</th><th>Latest text</th>
+                <th>DXCC · Continent · CQ</th><th>Clear copies</th><th>Latest text</th>
               </tr>
             </thead>
             <tbody id="cw"></tbody>
@@ -1434,15 +1434,29 @@
         <div id="cwMetrics"></div>
         <form method="dialog"><button>Close</button></form>
       </dialog>
-      <dialog id="cwOptions">
+      <dialog id="cwOptions" class="toolbox">
         <h2>CW settings</h2>
         <div class="row"><label>Pitch (Hz) <input id="tone" type="number" min="300" max="1200" value="650" step="10"></label>
         <label>Bandwidth <select id="widthHz"><option>100</option><option selected>250</option><option>500</option><option>800</option></select> Hz</label></div>
         <label><input id="autoListen" type="checkbox"> Listen when selecting a carrier</label>
         <label><input id="snap" type="checkbox" checked> Snap to nearby peak</label>
         <label>Highlight calls, prefixes or entities <input id="wanted" placeholder="JA*, K1ABC, Japan"></label>
-        <label>Minimum callsign confidence <select id="confidence"><option value="0">All</option><option value="50">Likely</option><option value="80">Repeated</option></select></label>
-        <label>Keep inactive markers <select id="aging"><option value="18">18 s</option><option value="60">1 min</option><option value="300">5 min</option></select></label>
+        <fieldset>
+          <legend>Callsign validation · shared by all windows</legend>
+          <label>Validation level <select id="callLevel">
+            <option value="0">Minimal</option><option value="1" selected>Normal</option>
+            <option value="2">Aggressive</option><option value="3">Paranoid</option>
+          </select></label>
+          <p id="callHelp" class="muted"></p>
+          <label><input id="contestCq" type="checkbox"> Infer CQ from contest exchanges</label>
+          <label><input id="clusterCq" type="checkbox" checked> Send only CW CQ spots to DX Cluster and RBN</label>
+          <label>Keep inactive markers (s) <input type="number" min="1" max="3600" value="60" id="aging"></label>
+          <div class="row"><button id="applyCalls">Apply</button><span id="callCount"></span></div>
+          <div class="row"><button id="updateCalls">Update SCP</button>
+            <button id="importCalls">Import list…</button><button id="removeCalls">Remove imported list</button></div>
+          <input id="callFile" type="file" hidden accept=".scp,.txt,.dta">
+          <p class="muted" id="callInfo" role="status">Import a .scp, .txt or MASTER.DTA file to supplement Super Check Partial.</p>
+        </fieldset>
         <label
           >Transcript text size<input
             type="range"
@@ -2252,12 +2266,17 @@
         view(pendingMode);
       }
     };
-    function callsign(text) {
-      // These are candidate labels from Vail, not verified calls.
-      const matches = text
-        .toUpperCase()
-        .match(/\b[A-Z0-9]{1,3}\d[A-Z]{1,4}(?:\/[A-Z0-9]+)?\b/g);
-      return matches?.at(-1) || "";
+    function setLabels(t, labels) {
+      t.labels = labels ? labels.split(",").map(v => v.split(":")) : [];
+      const [call = "", copies, known, role] = t.labels[0] || [];
+      t.call = call;
+      t.cq = role === "CQ";
+      const r = t.row;
+      r.cells[1].textContent = call || "—";
+      r.cells[1].title = t.labels.map(([name,,,kind]) => [kind,name].filter(Boolean).join(" ")).join(" · ");
+      r.cells[4].textContent = entity(call, regions);
+      r.cells[5].textContent = call ? copies + (known === "1" ? " · master" : "") : "—";
+      r.classList.toggle("wanted", isWanted(call));
     }
     function isWanted(call){
       if(!call)return false;
@@ -2429,6 +2448,14 @@
         }
         return;
       }
+      if (type === "CALL") {
+        const t = tracks.get(id);
+        if (!t) return;
+        setLabels(t, a[6]);
+        cwChart.observe(t);
+        if (!replaying) { follow(); markers(); cwChart.update(); }
+        return;
+      }
       if (type === "TEXT") {
         const freq = +a[3];
         if (Math.abs(freq - hz) < 40) return;
@@ -2449,6 +2476,7 @@
           if (!t.row) t.row = makeTrackRow(t);
           tracks.delete(t.id);
           t.id = id;
+          setLabels(t, "");
           tracks.set(id, t);
           if (t.text) t.text += "\n";
         }
@@ -2463,20 +2491,14 @@
         t.wpm = a[5];
         t.last = stamp;
         t.text = (t.text + a.slice(6).join("|")).slice(-32768);
-        t.call = callsign(t.text.slice(-180)) || t.call;
+        if (!t.labels) setLabels(t, "");
         const r = t.row;
         r.classList.remove("ended");
         r.cells[0].firstChild.textContent = (t.freq / 1000).toFixed(3);
         r.cells[1].textContent = t.call || "—";
         r.cells[2].textContent = t.snr;
         r.cells[3].textContent = t.wpm;
-        const repeat=t.call&&t.text.toUpperCase().split(/[^A-Z0-9/]+/).filter(w=>w===t.call).length>1;
-        t.score=t.call?(repeat?85:35)+(/\b(CQ|DE|TEST|QRZ)\b/i.test(t.text)?10:0)+(+t.snr>=8?5:0):0;
-        r.cells[4].textContent = entity(t.call, regions);
-        r.cells[5].textContent = t.score+" / 100";
         r.cells[6].textContent = t.text.slice(-100);
-        r.classList.toggle("wanted",isWanted(t.call));
-        r.hidden=t.score<+$("confidence").value;
         cwChart.observe(t);
         if (!replaying) {
           follow();

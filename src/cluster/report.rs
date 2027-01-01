@@ -128,7 +128,10 @@ impl Reporting {
         {
             return;
         }
-        if spot.mode == "CW" {
+        if spot.mode == "CW" && !(spot.copies >= 2 && matches!(spot.role, "CQ" | "DE")) {
+            if spot.upgrade {
+                return;
+            }
             // A single plausible word in noisy text is insufficient evidence.
             let now = Instant::now();
             self.cw
@@ -387,14 +390,14 @@ fn wspr_form(c: &Config, s: &Spot) -> Option<Vec<(&'static str, String)>> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::spots::Extractor;
+    use super::super::spots;
     use super::*;
     use std::io::{BufRead, BufReader, Read, Write};
     fn config() -> Config {
         Config::parse("n0abc fn42ab 1 1").unwrap()
     }
     fn spot(line: &str) -> Spot {
-        Extractor::default().decode(line).pop().unwrap()
+        spots::decode(line).pop().unwrap()
     }
     const FT: &str = "FT8|MSG|7075123|-12.2|0.1|CQ DX W9XYZ EN50|1704067200000|0";
     const W: &str = "WSPR|MSG|7040064|-22|0.1|K2GP BL11 30|1704067200000|-2";
@@ -434,9 +437,9 @@ mod tests {
         };
         r.submit(&spot(W));
         r.submit(&spot(&FT.replace("W9XYZ", "N0ABC")));
-        r.submit(&spot("CW|TEXT|1|7010000|13|21|CQ K1ABC "));
+        r.submit(&spot("CW|CALL|1|7010000|13|21|K1ABC:1:1:CQ:1"));
         assert!(rx.try_recv().is_err());
-        r.submit(&spot("CW|TEXT|1|7010004|13|21|K1ABC "));
+        r.submit(&spot("CW|CALL|1|7010004|13|21|K1ABC:2:1:CQ:1"));
         assert_eq!(rx.try_recv().unwrap().mode, "CW");
         r.submit(&spot(FT));
         assert_eq!(rx.try_recv().unwrap().locator, "EN50");

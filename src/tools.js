@@ -134,6 +134,17 @@ function toolEvent(a) {
       $("metrics").textContent = "Waiting for samples";
       $("calibrate").disabled = true;
       return false;
+    case "validation":
+      $("callLevel").value = a[1];
+      $("contestCq").checked = a[2] === "1";
+      $("clusterCq").checked = a[3] === "1";
+      $("aging").value = a[4];
+      $("callCount").textContent = Number(a[5]).toLocaleString() + " master calls";
+      $("callLevel").onchange();
+      for (const t of tracks.values()) if (t.row) setLabels(t, "");
+      markers();
+      cwChart.update();
+      break;
     case "health":
       summary(a);
       break;
@@ -268,8 +279,6 @@ const fields = decoderWindow
       "snap",
       "autoListen",
       "wanted",
-      "confidence",
-      "aging",
       "cwSize",
       "cwLabels",
       "cwSpan",
@@ -492,10 +501,9 @@ $("adif").onclick = () => {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 10000);
 };
-for (const id of ["wanted", "wantedMain", "confidence", "aging"])
+for (const id of ["wanted", "wantedMain"])
   $(id).oninput = () => {
     for (const t of tracks.values()) {
-      t.row.hidden = t.score < +$("confidence").value;
       t.row.classList.toggle("wanted", isWanted(t.call));
     }
     markers();
@@ -529,3 +537,38 @@ $("rbnBtn").onclick = async () => {
   }
 };
 $("disconnect").onclick = () => saveOption("disconnect", $("clients").value);
+
+$("callLevel").onchange = () => {
+  $("callHelp").textContent = [
+    "One clear copy of any plausible call.",
+    "One clear copy for a listed call, two for an unlisted call.",
+    "One clear copy for a listed call, three for an unlisted call.",
+    "Two clear copies and a match in the master list.",
+  ][+$("callLevel").value];
+};
+$("applyCalls").onclick = async () => {
+  if (!$("aging").reportValidity() || !$("aging").value) return;
+  try {
+    await saveOption("calls", [$("callLevel").value, +$("contestCq").checked,
+      +$("clusterCq").checked, $("aging").value].join("/"));
+    $("callInfo").textContent = "Validation settings applied.";
+  } catch (e) { $("callInfo").textContent = e.message; }
+};
+async function changeCalls(value, body) {
+  $("callInfo").textContent = "Updating callsign database…";
+  try {
+    const r = await fetch("/calls/file", {
+      method: "POST", headers: { "X-SimpSDR": "1", "X-Settings": value }, body,
+    });
+    if (!r.ok) throw new Error(value === "update" ? "SCP update unavailable. Check your connection and exit demo mode." : "Use a readable callsign list up to 16 MiB.");
+    $("callInfo").textContent = "Callsign database updated.";
+  } catch (e) { $("callInfo").textContent = e.message; }
+}
+$("importCalls").onclick = () => $("callFile").click();
+$("callFile").onchange = e => {
+  const file = e.target.files[0];
+  if (file) changeCalls(file.name.toLowerCase().endsWith(".dta") ? "dta" : "text", file);
+  e.target.value = "";
+};
+$("removeCalls").onclick = () => changeCalls("remove");
+$("updateCalls").onclick = () => changeCalls("update");

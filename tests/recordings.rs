@@ -2,6 +2,8 @@
 include!("../src/skim.rs");
 #[path = "../src/cluster/spots.rs"]
 mod spots;
+#[path = "../src/validation.rs"]
+mod validation;
 
 // Offline only. Supply the RF center and milliseconds since the last
 // 15-second boundary. ffmpeg preserves the two channels as I and Q.
@@ -26,7 +28,7 @@ fn replay() {
         !skim.modes.contains("WSPR"),
         "use 120-second alignment for WSPR"
     );
-    let mut extractor = spots::Extractor::default();
+    let mut validator = validation::Validator::default();
     let mut counts = [0usize; 4];
     let mut candidates = [0usize; 4];
     let mut first_slots = [0; 2];
@@ -48,7 +50,10 @@ fn replay() {
                 first_slots[t] += 1;
             }
         }
-        for spot in extractor.decode(&line) {
+        let Some(line) = validator.process(line) else {
+            return;
+        };
+        for spot in spots::decode(&line) {
             assert!(spot.hz.abs_diff(hz) <= 48000);
             candidates[i] += 1;
         }

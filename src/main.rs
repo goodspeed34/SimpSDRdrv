@@ -15,6 +15,7 @@ mod record;
 mod settings;
 mod skim;
 mod spy;
+mod validation;
 mod web;
 use capture::Audio;
 use device::{Radio, Result};

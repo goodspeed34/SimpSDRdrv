@@ -67,7 +67,7 @@ The server implements SpyServer 2.0 I/Q streaming at the V7 capture rate in UInt
 
 SimpSDRdrv starts a read-only Telnet DX cluster at **127.0.0.1:7300**. Add that host and port to your logger, connect and enter your callsign at the prompt. No password is needed. Live spots start immediately. Click **DX Cluster** in the status bar to see the endpoint, connection count, spot count and latest spot.
 
-- The driver combines the shared Vail CW stream with FT8, FT4 and WSPR. It feeds all connected clients regardless of the selected display or CQ filter. Digital spots identify the transmitting call in directed exchanges and use the UTC slot time. Reports without a recognizable sender are skipped. CW calls are estimates. Repeats within 20 Hz and 10 seconds are combined unless a new CQ is detected.
+- The driver combines the shared Vail CW stream with FT8, FT4 and WSPR. It feeds all connected clients regardless of the selected display or CQ filter. Digital spots identify the transmitting call in directed exchanges and use the UTC slot time. Reports without a recognizable sender are skipped. CW spots use the shared validation settings. By default only CW CQ spots reach Telnet clients. Repeats within 100 Hz are suppressed for five minutes, with an exception for an upgrade to CQ.
 - **DX Cluster → Connection and settings** changes the spotter ID (default `SIMPSDR`) and TCP port for the session. Changing port or network scope disconnects clients. For a logger on a trusted LAN, enable **Allow connections from other computers** and connect using the receiver computer's IPv4 address. This opens an unencrypted, unauthenticated feed on all IPv4 interfaces. Public reporting has its own switches. Telnet clients cannot tune or submit spots.
 - Up to 16 clients may log in. `SH/DX 20` returns the 20 newest spots from a 500-spot history. `SET/NODX` pauses live delivery for that client, `SET/DX` resumes it and `BYE` disconnects. Retuning or stopping the listener keeps history. **Skimmer → Clear activity** clears it.
 - The feed works with all browser windows closed.
@@ -76,7 +76,7 @@ SimpSDRdrv starts a read-only Telnet DX cluster at **127.0.0.1:7300**. Add that 
 
 Open **DX Cluster → Spot reporting…**. Enter your receiver callsign and four- or six-character Maidenhead locator. Check either service or both and click **Apply**. These settings are shared by all browser windows for this driver session. Both services start off. Demo mode blocks public uploads.
 
-- **PSK Reporter** receives FT8, FT4 and CW via [IPFIX over UDP](https://pskreporter.info/pskdev.html) on port 4739. A CW call must repeat within 90 seconds and 20 Hz with at least one CQ, TEST, QRZ or DE indication. Each sender is reported at most once per band per five minutes. Packets go out every five minutes or when full. The sent count tracks local UDP sends. There is no delivery acknowledgment.
+- **PSK Reporter** receives FT8, FT4 and CW via [IPFIX over UDP](https://pskreporter.info/pskdev.html) on port 4739. CW reporting requires a validated call with two clear copies and CQ or DE evidence, or repeated validated detections within 90 seconds and 20 Hz with that evidence. Each sender is reported at most once per band per five minutes. Packets go out every five minutes or when full. The sent count tracks local UDP sends. There is no delivery acknowledgment.
 - **WSPRnet** receives standard WSPR spots with callsign, locator and power over HTTPS using the [WSJT-X report fields](https://github.com/WSJTX/wsjtx/blob/master/Network/wsprnet.cpp). The dialog counts positive server confirmations. Each station is submitted once per two-minute slot.
 - Reports disclose the receiving callsign and locator as well as decoded station data. Uploads continue with all browser windows closed and the Telnet listener stopped. Only new spots are eligible. **Stop all reporting** clears the session settings. Changing settings or exiting discards queued reports and resets counters. An upload in progress may finish. Check the dialog for dropped or failed reports.
 
@@ -93,6 +93,21 @@ One Vail worker decodes only the blue CW span within the captured passband. The 
 - Click a trace or station label to lock and read its transcript. Shift-click to pin the exact frequency. Press **Esc** to unpin. Click inside the transcript to pause scrolling while reading.
 - The waterfall shows frequency vertically and time horizontally. Drag or scroll to pan. Click the band scope to move within the CW span. **Full CW span** shows the entire portion being decoded. Span, colors and transcript font are local display settings.
 - **F2** toggles decoding for all modes. **F3** toggles the scope, **F4** lists stations and **F5** opens statistics. **Ctrl+F** tunes the V7. **QSY** tunes to the selected station if the driver owns tuning.
+
+#### CW callsign validation
+
+Open **CW → Settings → Callsign validation**. One validator serves the receiver, decoder windows, DX cluster and RBN feed, including in headless mode. The transcript keeps unverified text. Labels require a complete Vail callsign word and a plausible callsign. A single weak character disqualifies that copy. Counts come from the current decoder channel, so adjacent carriers, repeated snapshots and old tunings cannot contribute extra copies.
+
+| Level | Clear copies for a listed call | Clear copies for an unlisted call |
+| --- | --- | --- |
+| Minimal | 1 | 1 |
+| Normal (default) | 1 | 2 |
+| Aggressive | 1 | 3 |
+| Paranoid | 2 | Never |
+
+**Update SCP** fetches the Super Check Partial list on demand. **Import list** adds a local SCP or text file with one call per line, or a binary MASTER.DTA file (16 MiB maximum). A new import replaces the previous import. The driver also reads Master.dta in its settings directory. On Linux, it uses Morse Skimmer’s local SuperCheckPartial.scp when no driver copy exists. The count shows unique entries. Portable calls require an exact match including the slash. With no database, every call is unlisted.
+
+**Infer CQ from contest exchanges** enables contextual CQ detection. It starts off. The CW CQ-only setting affects Telnet feeds independently of the display and PSK Reporter. Applying changes updates active labels without submitting historical spots. Demo mode keeps validation settings and imports in memory and disables downloads.
 
 ### Digital results
 
@@ -120,7 +135,7 @@ Press F to tune or Ctrl+, for receiver settings. The View menu controls the wate
 
 - Scroll over the spectrum or waterfall to zoom around the pointer. Drag to pan. Click the zoom factor or double-click the plot to restore the full bandwidth. Above 4× the display requests the 10 Hz FFT. **Peak** holds maxima until turned off or retuned. **View → Spectrum and waterfall** controls trace averaging, scroll speed, palette, highlight rules and optional click tuning. A center change affects every connected user.
 - In the CW window, click a station and choose **Listen**. Use the volume slider and **Settings** for pitch, filter bandwidth and automatic listening. **Zero beat** searches within 80 Hz of the selected frequency. Shift-click bypasses automatic peak selection. Listen uses a 12 kHz mono PCM stream and Web Audio over the same local server. Remote listeners can use the SSH tunnel above. Up to eight streams share the selected carrier and Vail session.
-- **Callsigns** shows country, continent, CQ zone and a heuristic score from callsign repetition, CQ or DE context and SNR. The score is a display aid, not a probability. Filter weak identifications in CW settings and change how long inactive markers fade. Highlight lists use comma-separated calls, prefixes ending in * and country names. Main and CW windows have separate highlight lists.
+- **Callsigns** shows country, continent, CQ zone and the number of clear copies. A master tag indicates a database match. CW settings control validation and how long inactive markers fade. Highlight lists use comma-separated calls, prefixes ending in * and country names. Main and CW windows have separate highlight lists.
 - **Hide repeats** filters matching digital messages in the same 10 Hz frequency bucket. **Statistics** counts retained messages by mode and UTC slot. **ADIF** downloads identifiable senders for the selected mode as shortwave-listener records. The file can include repeats even when hidden. No contacts or transmissions are implied.
 - FT8 and FT4 use ft8_lib with a wider search, a second pass after subtracting decoded tone tracks, and linear drift trials in both directions. The trials cover ±6 Hz per FT8 slot and ±12 Hz per FT4 slot. These are discrete hypotheses. Sensitivity varies with the recording and CPU.
 
@@ -128,7 +143,7 @@ Press F to tune or Ctrl+, for receiver settings. The View menu controls the wate
 
 **DX Cluster → Spot history** lists up to 500 recent spots. Filter by mode or text, refresh, inspect logged-in clients and disconnect by callsign. A Telnet client can use `SET/FILTER CW`, `SET/FILTER FT8`, `SET/FILTER FT4`, `SET/FILTER WSPR` or `CLEAR/FILTER` for its live and historical feed.
 
-The same dialog has a separate, optional CW Telnet feed for [RBN Aggregator](https://data.reversebeacon.net/downloads/aggregator/Using%20Aggregator%2010.pdf). Enter your station callsign and Maidenhead grid and click **Start feed**. Connect Aggregator to 127.0.0.1 port 7301 as a secondary skimmer. The greeting discloses the configured identity to local clients. The feed answers `SKIMMER/SETT` with current CW limits, sends live CW spots only and stays off in demo mode. Configure validation and forwarding in Aggregator. Test locally before enabling public uploads. This interface was tested with a local Telnet client. Official Aggregator compatibility and RBN acceptance remain unverified.
+The same dialog has a separate, optional CW Telnet feed for [RBN Aggregator](https://data.reversebeacon.net/downloads/aggregator/Using%20Aggregator%2010.pdf). Enter your station callsign and Maidenhead grid and click **Start feed**. Connect Aggregator to 127.0.0.1 port 7301 as a secondary skimmer. The greeting discloses the configured identity to local clients. The feed answers `SKIMMER/SETT` with the active validation level, CQ filter and CW limits, sends live CW spots only and stays off in demo mode. Configure forwarding in Aggregator. Test locally before enabling public uploads. This interface was tested with a local Telnet client. Official Aggregator compatibility and RBN acceptance remain unverified.
 
 ## Oscillator status and recovery
 

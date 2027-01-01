@@ -2,9 +2,9 @@
 mod client;
 pub mod report;
 mod spots;
+use crate::validation::Rules;
 use crate::web::Hub;
 use client::Client;
-use spots::Extractor;
 use std::{
     collections::VecDeque,
     net::TcpListener,
@@ -15,6 +15,7 @@ use std::{
 
 pub enum Event {
     Decode(String),
+    Validation(Rules),
     History(SyncSender<String>),
     Limits(u32, u32),
     Aggregator(String),
@@ -83,7 +84,7 @@ struct Server {
     rbn_grid: String,
     rbn_error: String,
     history: VecDeque<String>,
-    extractor: Extractor,
+    rules: Rules,
     reporting: report::Reporting,
     recent: VecDeque<(Instant, String, u32, bool)>,
     total: u64,
@@ -123,10 +124,19 @@ impl Server {
             }
             self.clients.retain(|c| c.aggregator);
         }
+        if self.config.identity != next.identity {
+            self.recent.clear()
+        }
         self.config = next;
     }
     fn event(&mut self, event: Event) {
         match event {
+            Event::Validation(rules) => {
+                if self.rules.cq_only != rules.cq_only {
+                    self.recent.clear()
+                }
+                self.rules = rules
+            }
             Event::Limits(lo, hi) => {
                 self.limits = (lo, hi);
             }
@@ -163,40 +173,38 @@ impl Server {
             Event::Reset => {
                 self.limits = (0, 0);
                 self.reporting.reset();
-                self.extractor = Extractor::default();
             }
             Event::Clear => {
                 self.reporting.reset();
                 self.history.clear();
                 self.recent.clear();
-                self.extractor = Extractor::default();
                 self.total = 0;
                 self.last.clear();
             }
             Event::Decode(line) => {
-                for spot in self.extractor.decode(&line) {
+                for spot in spots::decode(&line) {
                     if spot.hz == 0 {
                         continue;
                     }
                     self.reporting.submit(&spot);
                     if line.starts_with("CW|") {
                         // A repeated call may drift slightly between Vail tracks.
-                        let cq = spot.comment.ends_with(" CQ");
+                        let cq = spot.role == "CQ";
+                        if self.rules.cq_only && !cq {
+                            continue;
+                        }
                         let now = Instant::now();
                         while self
                             .recent
                             .front()
-                            .is_some_and(|r| now.duration_since(r.0) >= Duration::from_secs(10))
+                            .is_some_and(|r| now.duration_since(r.0) >= Duration::from_secs(300))
                         {
                             self.recent.pop_front();
                         }
                         if self.recent.iter().any(|r| {
-                            r.1 == spot.call && r.2.abs_diff(spot.hz) <= 20 && (r.3 || !cq)
+                            r.1 == spot.call && r.2.abs_diff(spot.hz) <= 100 && (r.3 || !cq)
                         }) {
                             continue;
-                        }
-                        if self.recent.len() >= 2048 {
-                            self.recent.pop_front();
                         }
                         self.recent.push_back((now, spot.call.clone(), spot.hz, cq));
                     }
@@ -238,6 +246,7 @@ impl Server {
         }
         self.clients.retain_mut(|c| {
             c.limits = self.limits;
+            c.rules = self.rules;
             c.pump(&self.history)
         });
     }
@@ -349,13 +358,13 @@ mod tests {
         for _ in 0..3 {
             receive(&mut client);
         }
-        assert!(receive(&mut client).contains("7000.0-7040.0"));
+        assert!(receive(&mut client).contains("vlNormal CQ 7000.0-7040.0"));
         receive(&mut client);
         server.event(Event::Decode(
             "FT8|MSG|7075197|-3|0|CQ F5RXL IN94|1700000010000|0".into(),
         ));
         server.event(Event::Decode(
-            "CW|TEXT|7|7005100|12|24|CQ CQ DE K1ABC ".into(),
+            "CW|CALL|7|7005100|12|24|K1ABC:2:0:CQ:1".into(),
         ));
         server.pump();
         assert!(receive(&mut client).contains("K1ABC"));
@@ -363,14 +372,39 @@ mod tests {
         assert!(server.clients.is_empty());
     }
     #[test]
+    fn cw_suppression_and_cq_upgrade() {
+        let mut server = Server::default();
+        let send = |s: &mut Server, hz, role: &str| {
+            s.event(Event::Decode(format!(
+                "CW|CALL|7|{hz}|12|24|K1ABC:2:0:{role}:1"
+            )))
+        };
+        send(&mut server, 7005000, "DE");
+        assert_eq!(server.total, 0);
+        server.event(Event::Validation(Rules::parse("1/0/0/60").unwrap()));
+        send(&mut server, 7005000, "DE");
+        send(&mut server, 7005100, "DE");
+        assert_eq!(server.total, 1);
+        send(&mut server, 7005000, "CQ");
+        send(&mut server, 7004900, "CQ");
+        assert_eq!(server.total, 2);
+        send(&mut server, 7005101, "CQ");
+        assert_eq!(server.total, 3);
+        for spot in &mut server.recent {
+            spot.0 -= Duration::from_secs(300)
+        }
+        send(&mut server, 7005000, "CQ");
+        assert_eq!(server.total, 4);
+    }
+    #[test]
     fn transmitters_and_fragments() {
         let mut server = Server::default();
         for line in [
             "CW|TEXT|7|7005100|12|24|CQ CQ DE K1",
             "CW|TEXT|8|7012100|15|20|W9",
-            "CW|TEXT|7|7005100|12|24|ABC K1ABC FN42",
-            "CW|TEXT|9|7005108|14|24|CQ K1ABC ",
-            "CW|TEXT|8|7012100|15|20|XYZ",
+            "CW|CALL|7|7005100|12|24|K1ABC:2:0:CQ:1",
+            "CW|CALL|9|7005108|14|24|K1ABC:2:0:CQ:1",
+            "CW|CALL|8|7012100|15|20|W9XYZ:2:0:CQ:1",
             "CW|END|8",
             "CW|END|7",
             "FT8|MSG|7075197|-3.1|0.8|CQ DX F5RXL IN94|1700000010000|0",

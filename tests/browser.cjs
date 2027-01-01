@@ -187,12 +187,30 @@ async function test() {
     await main.waitForFunction(() => lastHealth[6] === "1");
     await cw.click("#audioBtn");
     await cw.waitForFunction(() => !audioStream);
+    await cw.click("#cwSettings");
+    assert.equal(await cw.inputValue("#callLevel"), "1");
+    await cw.selectOption("#callLevel", "3");
+    await cw.click("#applyCalls");
+    await main.waitForFunction(() => $("callLevel").value === "3");
+    await cw.setInputFiles("#callFile", {
+      name: "master.scp", mimeType: "text/plain",
+      buffer: Buffer.from("K1ABC\n".repeat(1800) + "W9XYZ\n")
+    });
+    await main.waitForFunction(() => $("callCount").textContent === "2 master calls");
+    await cw.click("#removeCalls");
+    await main.waitForFunction(() => $("callCount").textContent === "0 master calls");
+    await cw.selectOption("#callLevel", "1");
+    await cw.click("#applyCalls");
+    await main.waitForFunction(() => $("callLevel").value === "1");
+    await cw.keyboard.press("Escape");
     const carrier = main.locator(".marker.locked");
     assert.equal(await carrier.textContent(), "");
     assert.equal(await carrier.getAttribute("title"), "CW carrier");
     await main.evaluate(() =>
       decode("CW|TEXT|7|7029500|17|21|CQ CQ DE K1ABC K1ABC K".split("|")),
     );
+    assert.equal(await main.evaluate(() => tracks.get("7").call), "");
+    await main.evaluate(() => decode("CW|CALL|7|7029500|17|21|K1ABC:2:0:CQ:1".split("|")));
     assert.equal(await carrier.textContent(), "K1ABC");
     assert.equal(await carrier.getAttribute("title"), "K1ABC · 21 WPM");
     const checkMarker = async () => {
@@ -220,6 +238,8 @@ async function test() {
     await cw.evaluate(() =>
       decode("CW|TEXT|7|7029500|17|21|CQ CQ DE K1ABC K1ABC K".split("|")),
     );
+    assert.equal(await cw.evaluate(() => tracks.get("7").call), "");
+    await cw.evaluate(() => decode("CW|CALL|7|7029500|17|21|K1ABC:2:0:CQ:1".split("|")));
     await cw.waitForSelector("#cwMap button");
     assert.match(await cw.innerText("#transcript"), /K1ABC/);
     await cw.waitForFunction(() => entity("K1ABC", regions).includes("CQ"));

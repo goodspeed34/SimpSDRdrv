@@ -101,8 +101,7 @@ const cwChart = (() => {
       (t) =>
         t !== locked &&
         Date.now() - t.last < +$("aging").value * 1000 &&
-        (t.score || 0) >= +$("confidence").value &&
-        (kind !== "cq" || /\bCQ\b/i.test(t.text.slice(-120))),
+        (kind !== "cq" || t.labels?.some(v => v[3] === "CQ")),
     );
     if (locked) stations.unshift(locked);
     const used = [],
@@ -138,8 +137,8 @@ const cwChart = (() => {
         (live(t) ? "● " : "○ ") +
         (kind === "raw" && t.text
           ? t.text.slice(-32)
-          : (t.call && /\bCQ\b/i.test(t.text.slice(-120)) ? "CQ " : "") +
-            stationName(t));
+          : t.labels?.filter(v => kind !== "cq" || v[3] === "CQ")
+              .map(([name,,,role]) => (role === "CQ" ? "CQ " : "") + name).join(" ") || stationName(t));
       b.onclick = () => lock(t);
       if (!b.parentNode) map.append(b);
       ctx.strokeStyle =
