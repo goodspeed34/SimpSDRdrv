@@ -188,6 +188,7 @@ impl Worker {
             for line in reader.lines().map_while(Result::ok) {
                 if (line.starts_with("PIN|")
                     || line.starts_with("TEXT|")
+                    || line.starts_with("WORDS|")
                     || line.starts_with("MSG|")
                     || line.starts_with("END|"))
                     && tx.send(format!("{}|{}", MODES[mode], line)).is_err()

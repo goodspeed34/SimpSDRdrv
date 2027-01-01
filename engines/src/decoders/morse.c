@@ -16,7 +16,7 @@ struct track {
 	unsigned unchanged;
 	long dropped;
 	size_t sent;
-	char text[TEXT_CAP];
+	char text[TEXT_CAP], words[TEXT_CAP * 4 + 32];
 };
 static uint32_t serial;
 static int threshold = -100;
@@ -60,16 +60,62 @@ revise(struct track *t, char *text, long dropped, bool flush)
 	if (strncmp(t->text, text, t->sent)) {
 		printf("END|%u\n", t->channel);
 		t->channel = ++serial;
+		t->words[0] = 0;
 		t->sent = 0;
 	}
-	if (strcmp(t->text, text)) {
+	if (shift || strcmp(t->text, text)) {
 		strcpy(t->text, text);
 		t->unchanged = 0;
-	} else if (t->unchanged < 10)
+	} else if (t->unchanged < 18)
 		t->unchanged++;
 	size_t stable =
 	    flush || t->unchanged >= 9 ? len : (len > 3 ? len - 3 : 0);
 	emit(t, stable);
+}
+
+/* Morse Skimmer vail_decoder.cpp: the first character carries the word
+ * class. Send bounded snapshots because Vail can revise earlier decisions.
+ * Uppercase means clear, digit is the gap after the word (2 ends an over). */
+static void
+words(vail_api *h, int channel, struct track *t)
+{
+	if (!t->sent || t->snr < threshold)
+		return;
+	vail_char chars[TEXT_CAP];
+	int n = vail_channel_chars(h, channel, chars, TEXT_CAP);
+	char buf[sizeof(t->words)];
+	char *p = buf + sprintf(buf, "%ld|", t->dropped);
+	bool calls = false;
+	for (int i = 0; i < n;) {
+		if (chars[i].ch == ' ') {
+			i++;
+			continue;
+		}
+		int type = chars[i].wordType, start = i;
+		bool weak = false;
+		while (i < n && chars[i].ch != ' ')
+			weak |= chars[i++].lowSnr != 0;
+		int end = i;
+		while (i < n && chars[i].ch == ' ')
+			i++;
+		if (i == end || (i == n && i - end == 1 && t->unchanged < 18))
+			break;
+		calls |= type == VAIL_WORD_CALL;
+		*p++ = type == VAIL_WORD_CALL ? (weak ? 'c' : 'C') :
+		       type == VAIL_WORD_REPORT ? (weak ? 'r' : 'R') :
+		       (weak ? 'g' : 'G');
+		*p++ = i - end > 1 ? '2' : '1';
+		for (int k = start; k < end; k++) {
+			unsigned char c = chars[k].ch;
+			*p++ = c > 32 && c < 127 && c != '|' ? c : '#';
+		}
+		*p++ = ' ';
+	}
+	*p = 0;
+	if ((!calls && !t->words[0]) || !strcmp(buf, t->words))
+		return;
+	printf("WORDS|%u|%u|%d|%d|%s\n", t->channel, t->hz, t->snr, t->wpm, buf);
+	strcpy(t->words, calls ? buf : "");
 }
 
 static void
@@ -112,6 +158,7 @@ collect(vail_api *h, struct track **list, int start, int bins, double step,
 		t->hz = (uint32_t)llround(hz);
 		vail_channel_stats(h, j, &t->snr, &t->wpm, NULL);
 		revise(t, text, vail_channel_dropped(h, j), flush);
+		words(h, j, t);
 	}
 	while (*list) {
 		struct track *t = *list;

@@ -1,4 +1,4 @@
-use super::{Action, cluster, parse};
+use super::{Action, cluster, parse, validation};
 use std::{
     collections::VecDeque,
     io::{self, BufRead, BufReader, Read, Write},
@@ -21,6 +21,7 @@ pub struct Data {
     report: String,
     spots: Option<SyncSender<cluster::Event>>,
     pll: String,
+    validation: validation::Validator,
     history: VecDeque<String>,
     pin: Option<String>,
     pub clients: Vec<Arc<SyncSender<String>>>,
@@ -93,6 +94,31 @@ impl Hub {
     pub fn start_cluster(&self, demo: bool) {
         let tx = cluster::start(self, demo);
         self.0.lock().unwrap().spots = Some(tx);
+        let rules = if demo {
+            None
+        } else {
+            validation::Rules::parse(&crate::settings::read("validation"))
+        };
+        self.install_calls(Some(rules.unwrap_or_default()), (!demo).then(load_calls));
+    }
+    fn install_calls(&self, rules: Option<validation::Rules>, db: Option<validation::Database>) {
+        let mut d = self.0.lock().unwrap();
+        if let Some(rules) = rules {
+            if let Some(tx) = &d.spots {
+                let _ = tx.try_send(cluster::Event::Validation(rules));
+            }
+            d.validation.rules = rules;
+        }
+        if let Some(db) = db {
+            d.validation.db = db
+        }
+        let event = d.validation.rules.event(d.validation.db.len());
+        d.extra.insert("validation".into(), event.clone());
+        d.clients.retain(|c| c.try_send(event.clone()).is_ok());
+        d.history.retain(|line| !line.contains("|CW|CALL|"));
+        for line in d.validation.refresh() {
+            Self::publish(&mut d, line);
+        }
     }
     pub fn cluster_event(&self, event: cluster::Event) -> bool {
         self.0
@@ -141,6 +167,7 @@ impl Hub {
             if let Some(tx) = &d.spots {
                 let _ = tx.try_send(cluster::Event::Reset);
             }
+            d.validation.clear();
             d.history.clear();
             d.pin = None;
             d.state = s.clone();
@@ -151,6 +178,9 @@ impl Hub {
     // recent messages and selected station. Never retain spectrum frames.
     pub fn activity(&self, line: String) {
         let mut d = self.0.lock().unwrap();
+        let Some(line) = d.validation.process(line) else {
+            return;
+        };
         if let Some(tx) = &d.spots {
             let _ = tx.try_send(if line == "clear" {
                 cluster::Event::Clear
@@ -160,6 +190,9 @@ impl Hub {
                 cluster::Event::Decode(line.clone())
             });
         }
+        Self::publish(&mut d, line);
+    }
+    fn publish(d: &mut Data, line: String) {
         if line == "clear" {
             d.history.clear();
             d.pin = None;
@@ -193,6 +226,113 @@ impl Hub {
             .retain(|c| c.try_send(s.clone()).is_ok());
     }
 }
+fn load_calls() -> validation::Database {
+    let dir = crate::settings::directory();
+    let mut calls = validation::Database::new();
+    let scp = dir.join("SuperCheckPartial.scp");
+    #[cfg(target_os = "linux")]
+    let scp = if !scp.exists()
+        && let Some(home) = std::env::home_dir()
+    {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| home.join(".local/share"))
+            .join("morseskimmer/SuperCheckPartial.scp")
+    } else {
+        scp
+    };
+    for path in [scp, dir.join("Master.dta"), dir.join("calls.txt")] {
+        if path
+            .metadata()
+            .is_ok_and(|m| m.len() <= validation::LIMIT as u64)
+            && let Ok(data) = std::fs::read(&path)
+            && let Some(db) = validation::database(&data, path.ends_with("Master.dta"))
+        {
+            calls.extend(db)
+        }
+    }
+    calls
+}
+static CALLS_WRITE: Mutex<()> = Mutex::new(());
+fn calls_request(headers: &str, reader: impl Read, hub: &Hub) -> u16 {
+    let field = |key: &str| {
+        headers
+            .lines()
+            .filter_map(|x| x.split_once(':'))
+            .find(|(k, _)| k.eq_ignore_ascii_case(key))
+            .map(|(_, v)| v.trim())
+            .unwrap_or("")
+    };
+    let value = field("X-Settings");
+    let demo = hub.0.lock().unwrap().demo;
+    if headers.starts_with("POST /calls ") {
+        let Some(rules) = validation::Rules::parse(value) else {
+            return 400;
+        };
+        let _guard = CALLS_WRITE.lock().unwrap();
+        if !demo && crate::settings::save("validation", value).is_err() {
+            return 500;
+        }
+        hub.install_calls(Some(rules), None);
+        return 204;
+    }
+    let (key, data) = match value {
+        "update" if !demo => {
+            let Ok(mut res) = ureq::get("https://www.supercheckpartial.com/MASTER.SCP")
+                .config()
+                .timeout_global(Some(Duration::from_secs(30)))
+                .build()
+                .call()
+            else {
+                return 502;
+            };
+            let Ok(data) = res
+                .body_mut()
+                .with_config()
+                .limit(validation::LIMIT as u64)
+                .read_to_vec()
+            else {
+                return 502;
+            };
+            ("SuperCheckPartial.scp", data)
+        }
+        "text" | "dta" => {
+            let Ok(len) = field("Content-Length").parse::<usize>() else {
+                return 400;
+            };
+            if len > validation::LIMIT {
+                return 413;
+            }
+            let mut data = vec![0; len];
+            if reader.take(len as u64).read_exact(&mut data).is_err() {
+                return 400;
+            }
+            ("calls.txt", data)
+        }
+        "remove" => ("calls.txt", vec![]),
+        _ => return 400,
+    };
+    let calls = if value == "remove" {
+        validation::Database::new()
+    } else {
+        let Some(db) = validation::database(&data, value == "dta") else {
+            return 400;
+        };
+        db
+    };
+    let _guard = CALLS_WRITE.lock().unwrap();
+    let db = if demo {
+        calls
+    } else {
+        let text = calls.into_iter().collect::<Vec<_>>().join("\n");
+        if crate::settings::save(key, &text).is_err() {
+            return 500;
+        }
+        load_calls()
+    };
+    hub.install_calls(None, Some(db));
+    204
+}
 fn route(headers: &str, host: &str, tx: &SyncSender<Action>, hub: &Hub) -> u16 {
     let mut lines = headers.lines();
     let Some(first) = lines.next() else {
@@ -225,6 +365,9 @@ fn route(headers: &str, host: &str, tx: &SyncSender<Action>, hub: &Hub) -> u16 {
             {
                 return 403;
             }
+            if matches!(first, "POST /calls HTTP/1.1" | "POST /calls/file HTTP/1.1") {
+                return 208;
+            }
             if first == "POST /rbn HTTP/1.1" || first == "POST /disconnect HTTP/1.1" {
                 let v = field("X-Settings").unwrap_or("").to_ascii_uppercase();
                 let event = if first.starts_with("POST /rbn ") {
@@ -250,6 +393,17 @@ fn route(headers: &str, host: &str, tx: &SyncSender<Action>, hub: &Hub) -> u16 {
                     return 500;
                 }
                 hub.configure(opts);
+                return 204;
+            }
+            if first == "POST /language HTTP/1.1" {
+                let Some(value @ ("system" | "en" | "zh-CN")) = field("X-Settings") else {
+                    return 400;
+                };
+                if !hub.0.lock().unwrap().demo && crate::settings::save("language", value).is_err()
+                {
+                    return 500;
+                }
+                hub.status(format!("language|{value}"));
                 return 204;
             }
             for key in ["display", "decoder"] {
@@ -349,10 +503,12 @@ fn handle(
     hub: Hub,
     tx: SyncSender<Action>,
 ) -> io::Result<()> {
-    let mut reader = BufReader::new(stream.take(8192));
+    let mut reader = BufReader::new(stream);
     let mut headers = String::new();
     loop {
-        let n = reader.read_line(&mut headers)?;
+        let n = (&mut reader)
+            .take(8192 - headers.len() as u64)
+            .read_line(&mut headers)?;
         if n == 0 {
             return Ok(());
         }
@@ -360,13 +516,18 @@ fn handle(
             break;
         }
     }
-    let mut out = reader.into_inner().into_inner();
+    let mut code = route(&headers, host, &tx, &hub);
+    if code == 208 {
+        code = calls_request(&headers, &mut reader, &hub)
+    }
+    let mut out = reader.into_inner();
     let ok = "HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store\r\nX-Frame-Options: DENY\r\n";
-    match route(&headers, host, &tx, &hub) {
+    match code {
         200 => write!(
             out,
             "{ok}Content-Type: text/html; charset=utf-8\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'\r\n\r\n{}",
             include_str!("index.html")
+                .replace("/* LANGUAGE_JS */", include_str!("language.js"))
                 .replace("/* RESULTS_JS */", include_str!("results.js"))
                 .replace("/* CW_JS */", include_str!("cw.js"))
                 .replace("/* TOOLS_JS */", include_str!("tools.js"))

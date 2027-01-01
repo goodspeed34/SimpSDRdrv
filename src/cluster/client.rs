@@ -24,6 +24,7 @@ pub(super) struct Client {
     pub name: String,
     pub filter: String,
     pub aggregator: bool,
+    pub rules: super::Rules,
     pub limits: (u32, u32),
 }
 impl Client {
@@ -43,6 +44,7 @@ impl Client {
             filter: String::new(),
             aggregator: false,
             limits: (0, 0),
+            rules: super::Rules::default(),
         }
     }
     pub fn aggregator(socket: TcpStream, call: &str, grid: &str) -> Self {
@@ -94,7 +96,7 @@ impl Client {
                 }
                 "SKIMMER/SETT"=>{
                     let (lo,hi)=self.limits;
-                    self.queue(&format!("SETT: vlMinimal {:.1}-{:.1}\r\n",lo as f64/1000.,hi as f64/1000.));
+                    self.queue(&format!("SETT: {} {}{:.1}-{:.1}\r\n",self.rules.name(),if self.rules.cq_only{"CQ "}else{""},lo as f64/1000.,hi as f64/1000.));
                 }
                 "SET/FILTER" if !self.aggregator=>{
                     match parts.next(){

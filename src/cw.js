@@ -101,8 +101,7 @@ const cwChart = (() => {
       (t) =>
         t !== locked &&
         Date.now() - t.last < +$("aging").value * 1000 &&
-        (t.score || 0) >= +$("confidence").value &&
-        (kind !== "cq" || /\bCQ\b/i.test(t.text.slice(-120))),
+        (kind !== "cq" || t.labels?.some(v => v[3] === "CQ")),
     );
     if (locked) stations.unshift(locked);
     const used = [],
@@ -133,13 +132,13 @@ const cwChart = (() => {
         " Hz · " +
         entity(t.call, regions) +
         " · " +
-        (t.text.slice(-100) || "Waiting for signal");
+        (t.text.slice(-100) || tr("Waiting for signal"));
       b.textContent =
         (live(t) ? "● " : "○ ") +
         (kind === "raw" && t.text
           ? t.text.slice(-32)
-          : (t.call && /\bCQ\b/i.test(t.text.slice(-120)) ? "CQ " : "") +
-            stationName(t));
+          : t.labels?.filter(v => kind !== "cq" || v[3] === "CQ")
+              .map(([name,,,role]) => (role === "CQ" ? "CQ " : "") + name).join(" ") || stationName(t));
       b.onclick = () => lock(t);
       if (!b.parentNode) map.append(b);
       ctx.strokeStyle =
@@ -232,11 +231,11 @@ const cwChart = (() => {
     const active = [...tracks.values()].filter(live).length;
     peak = Math.max(peak, active);
     $("cwMetrics").textContent = [
-      "Live tracks    " + active,
-      "Peak tracks    " + peak,
-      "Callsigns      " + seen.size,
-      "Fastest CW     " + (fastest ? fastest + " WPM" : "—"),
-      "DX cluster     " + dx[6] + " spots · " + dx[5] + " connected",
+      tr("Live tracks    ") + active,
+      tr("Peak tracks    ") + peak,
+      tr("Callsigns      ") + seen.size,
+      tr("Fastest CW     ") + (fastest ? fastest + " WPM" : "—"),
+      "DX cluster     " + dx[6] + tr(" spots · ") + dx[5] + tr(" connected"),
     ].join("\n");
     labels();
     bandScope();

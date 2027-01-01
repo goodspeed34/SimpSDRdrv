@@ -106,6 +106,9 @@ def cw():
     for offset, call in signals:
         assert call in ''.join(r.split('|')[-1] for r in framed if r.startswith('TEXT|') and
                                abs(int(r.split('|')[2]) - 14000000 - offset) < 15), framed
+        assert any(r.startswith('WORDS|') and
+                   abs(int(r.split('|')[2]) - 14000000 - offset) < 15 and
+                   f'G1CQ G1CQ G1DE C1{call} C1{call} ' in r for r in framed), framed
     # Replay the same two calls through an unaligned, restricted Vail grid.
     limited = run('cw', samples, rate=rate, framed=True, span=(14000000, 14006000))
     rows = [r.split('|') for r in limited if r.startswith('TEXT|')]

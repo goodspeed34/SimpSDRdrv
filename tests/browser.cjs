@@ -32,6 +32,7 @@ async function test() {
       env,
     });
     const context = await browser.newContext({
+      locale: "en-US",
       viewport: { width: 1120, height: 720 },
     });
     context.setDefaultTimeout(6000);
@@ -65,6 +66,26 @@ async function test() {
       return lines.map((l) => l.trim().split(/\s+/)[0]).sort();
     }
     const before = workers();
+    const chooseLanguage = async (value, lang) => {
+      await main.click("#languageMenu");
+      await main.click(`[data-language="${value}"]`);
+      await main.waitForSelector(
+        `html[lang="${lang}"] [data-language="${value}"][aria-checked="true"]`,
+        { state: "attached" },
+      );
+    };
+    assert.equal(await main.getAttribute('[data-language="system"]', "aria-checked"), "true");
+    const chinese = await browser.newPage({ locale: "zh-CN" });
+    await chinese.goto(url);
+    await chinese.waitForSelector('html[lang="zh-CN"] #focus button');
+    assert.equal(await chinese.textContent("#languageMenu"), "语言");
+    await chooseLanguage("en", "en");
+    await chinese.waitForSelector('html[lang="en"]');
+    await chinese.reload();
+    await chinese.waitForSelector('html[lang="en"] #focus button');
+    await chooseLanguage("system", "en");
+    await chinese.waitForSelector('html[lang="zh-CN"]');
+    await chinese.close();
     await main.waitForSelector("#scaleAuto:enabled");
     assert.equal(await main.locator("#scale").count(), 0);
     const limits = (page) =>
@@ -150,6 +171,11 @@ async function test() {
       main.waitForEvent("popup"),
       main.click('#focus [data-mode="CW"]'),
     ]);
+    await chooseLanguage("zh-CN", "zh-CN");
+    await cw.waitForSelector('html[lang="zh-CN"] #cwFall');
+    assert.equal(await cw.textContent("#audioBtn"), "监听");
+    assert.equal(await main.textContent("#skimMenu"), "停止解码");
+    assert.equal(await main.getAttribute("#gear", "aria-label"), "接收机设置");
     const second = await context.newPage();
     await second.goto(url + "#decoder-CW");
     await second.waitForFunction(
@@ -161,6 +187,10 @@ async function test() {
     await second.waitForFunction(
       () => reportSettings.slice(1, 5).join() === ",,0,0",
     );
+    await second.waitForSelector('html[lang="zh-CN"] #cwFall');
+    await chooseLanguage("system", "en");
+    await cw.waitForSelector('html[lang="en"] #cwFall');
+    assert.equal(await main.textContent("#skimMenu"), "Stop decoding");
     await cw.waitForSelector("#cwFall");
     await cw.evaluate(() => cwChart.reveal(7029500));
     await cw.waitForFunction(() => {
@@ -192,12 +222,30 @@ async function test() {
     await main.waitForFunction(() => lastHealth[6] === "1");
     await cw.click("#audioBtn");
     await cw.waitForFunction(() => !audioStream);
+    await cw.click("#cwSettings");
+    assert.equal(await cw.inputValue("#callLevel"), "1");
+    await cw.selectOption("#callLevel", "3");
+    await cw.click("#applyCalls");
+    await main.waitForFunction(() => $("callLevel").value === "3");
+    await cw.setInputFiles("#callFile", {
+      name: "master.scp", mimeType: "text/plain",
+      buffer: Buffer.from("K1ABC\n".repeat(1800) + "W9XYZ\n")
+    });
+    await main.waitForFunction(() => $("callCount").textContent === "2 master calls");
+    await cw.click("#removeCalls");
+    await main.waitForFunction(() => $("callCount").textContent === "0 master calls");
+    await cw.selectOption("#callLevel", "1");
+    await cw.click("#applyCalls");
+    await main.waitForFunction(() => $("callLevel").value === "1");
+    await cw.keyboard.press("Escape");
     const carrier = main.locator(".marker.locked");
     assert.equal(await carrier.textContent(), "");
     assert.equal(await carrier.getAttribute("title"), "CW carrier");
     await main.evaluate(() =>
       decode("CW|TEXT|7|7029500|17|21|CQ CQ DE K1ABC K1ABC K".split("|")),
     );
+    assert.equal(await main.evaluate(() => tracks.get("7").call), "");
+    await main.evaluate(() => decode("CW|CALL|7|7029500|17|21|K1ABC:2:0:CQ:1".split("|")));
     assert.equal(await carrier.textContent(), "K1ABC");
     assert.equal(await carrier.getAttribute("title"), "K1ABC · 21 WPM");
     const checkMarker = async () => {
@@ -225,6 +273,8 @@ async function test() {
     await cw.evaluate(() =>
       decode("CW|TEXT|7|7029500|17|21|CQ CQ DE K1ABC K1ABC K".split("|")),
     );
+    assert.equal(await cw.evaluate(() => tracks.get("7").call), "");
+    await cw.evaluate(() => decode("CW|CALL|7|7029500|17|21|K1ABC:2:0:CQ:1".split("|")));
     await cw.waitForSelector("#cwMap button");
     assert.match(await cw.innerText("#transcript"), /K1ABC/);
     await cw.waitForFunction(() => entity("K1ABC", regions).includes("CQ"));

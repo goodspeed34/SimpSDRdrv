@@ -35,3 +35,9 @@ symbols and generate Morse timing independently.
   hamradio-files package, as used by WSJT-X. See [its license](cty.LICENSE).
   The results view is an independent HTML implementation based on the
   FT8, FT4 and WSPR examples in the installed WSJT-X 3.0.0-rc1 manual.
+
+The CW validation logic in `src/validation.rs`, Vail word translation in
+`engines/src/decoders/morse.c` and CW spot suppression in `src/cluster`
+are adapted from [Morse Skimmer 0.5.0](https://github.com/goodspeed34/morseskimmer/tree/7684738/src)
+under GPL-3.0-or-later (settings.cpp, bandmap_labels.cpp, vail_decoder.cpp
+and spot_filter.h). Callsign databases are supplied separately by the user.

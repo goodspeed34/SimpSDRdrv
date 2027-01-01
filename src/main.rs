@@ -17,6 +17,7 @@ mod record;
 mod settings;
 mod skim;
 mod spy;
+mod validation;
 mod web;
 use capture::Audio;
 use device::{Radio, Result};
@@ -479,7 +480,7 @@ fn main() -> std::io::Result<()> {
             settings::Options::parse(&settings::read("options")).unwrap_or_default()
         });
         if !demo {
-            for key in ["display", "decoder"] {
+            for key in ["display", "decoder", "language"] {
                 let v = settings::read(key);
                 if !v.is_empty() && !v.contains(['\r', '\n', '|']) {
                     worker.status(format!("{key}|{v}"));

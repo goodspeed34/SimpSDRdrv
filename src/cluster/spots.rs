@@ -1,9 +1,4 @@
-// Extract the transmitter, not the station being called. Vail can split
-// a word anywhere between TEXT events, even in the middle of a callsign.
-use std::{
-    collections::HashMap,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(super) fn grid(s: &str) -> bool {
     matches!(
@@ -54,6 +49,8 @@ pub(super) fn valid_call(call: &str) -> bool {
 #[derive(Debug, Clone)]
 pub(super) struct Spot {
     pub call: String,
+    pub copies: usize,
+    pub upgrade: bool,
     pub hz: u32,
     pub comment: String,
     pub utc: u64,
@@ -151,6 +148,8 @@ fn digital(fields: &[&str]) -> Option<Spot> {
     })();
     Some(Spot {
         mode,
+        copies: 0,
+        upgrade: false,
         role: "",
         snr: db.round() as i8,
         locator,
@@ -166,84 +165,46 @@ fn digital(fields: &[&str]) -> Option<Spot> {
             .unwrap_or_else(now),
     })
 }
-#[derive(Default)]
-struct Track {
-    word: String,
-    hz: u32,
-    db: i32,
-    wpm: u32,
-    role: &'static str,
-}
-impl Track {
-    fn finish(&mut self, spots: &mut Vec<Spot>) {
-        let word = std::mem::take(&mut self.word);
-        match word.as_str() {
-            "CQ" | "TEST" | "QRZ" => self.role = "CQ",
-            "DE" if self.role != "CQ" => self.role = "DE",
-            _ if valid_call(&word) => {
-                spots.push(cw(word, self.hz, self.db, self.wpm, self.role));
-                self.role = "";
-            }
-            "K" | "BK" | "SK" | "73" => self.role = "",
-            _ => {}
-        }
-    }
-}
-fn cw(call: String, hz: u32, db: i32, wpm: u32, role: &'static str) -> Spot {
-    Spot {
-        mode: "CW",
-        role,
-        snr: db.clamp(-128, 127) as i8,
-        locator: String::new(),
-        wspr: None,
-        call,
-        hz,
-        comment: format!("CW {db} dB {wpm} WPM {role}"),
-        utc: now(),
-    }
-}
-#[derive(Default)]
-pub(super) struct Extractor {
-    tracks: HashMap<u32, Track>,
-}
-impl Extractor {
-    pub fn decode(&mut self, line: &str) -> Vec<Spot> {
-        let fields: Vec<_> = line.split('|').collect();
-        let mut spots = Vec::new();
-        match fields.as_slice() {
-            ["CW", "TEXT", id, hz, db, wpm, text @ ..] => {
-                let (Ok(id), Ok(hz), Ok(db), Ok(wpm)) =
-                    (id.parse(), hz.parse(), db.parse(), wpm.parse())
-                else {
-                    return spots;
-                };
-                if self.tracks.len() >= 2048 && !self.tracks.contains_key(&id) {
-                    self.tracks.clear();
-                }
-                let t = self.tracks.entry(id).or_default();
-                if t.hz.abs_diff(hz) > 100 {
-                    *t = Track::default();
-                }
-                (t.hz, t.db, t.wpm) = (hz, db, wpm);
-                for c in text.join(" ").chars() {
-                    if c.is_ascii_alphanumeric() || c == '/' {
-                        if t.word.len() < 13 {
-                            t.word.push(c.to_ascii_uppercase());
-                        }
-                    } else {
-                        t.finish(&mut spots);
-                    }
-                }
-            }
-            ["CW", "END", id] => {
-                if let Ok(id) = id.parse::<u32>()
-                    && let Some(mut t) = self.tracks.remove(&id)
-                {
-                    t.finish(&mut spots);
-                }
-            }
-            _ => spots.extend(digital(&fields)),
-        }
-        spots
-    }
+// Only the shared validator can originate CALL events. Raw transcripts
+// are never parsed here, including at channel close.
+pub(super) fn decode(line: &str) -> Vec<Spot> {
+    let fields: Vec<_> = line.split('|').collect();
+    let ["CW", "CALL", _, hz, db, wpm, labels] = fields.as_slice() else {
+        return digital(&fields).into_iter().collect();
+    };
+    let (Ok(hz), Ok(db), Ok(wpm)) = (hz.parse(), db.parse::<i32>(), wpm.parse::<u32>()) else {
+        return vec![];
+    };
+    labels
+        .split(',')
+        .filter_map(|label| {
+            let mut f = label.split(':');
+            let call = f.next()?.to_owned();
+            let copies = f.next()?.parse().ok()?;
+            let _known = f.next()?;
+            let role = match f.next()? {
+                "CQ" => "CQ",
+                "DE" => "DE",
+                _ => "",
+            };
+            let upgrade = match f.next()? {
+                "1" => false,
+                "2" => true,
+                _ => return None,
+            };
+            Some(Spot {
+                mode: "CW",
+                role,
+                copies,
+                upgrade,
+                snr: db.clamp(-128, 127) as i8,
+                locator: String::new(),
+                wspr: None,
+                call,
+                hz,
+                comment: format!("CW {db} dB {wpm} WPM {role}"),
+                utc: now(),
+            })
+        })
+        .collect()
 }
