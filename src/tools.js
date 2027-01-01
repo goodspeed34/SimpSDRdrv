@@ -18,11 +18,11 @@ $("recordBtn").onclick = () =>
 $("logBtn").onclick = async () => {
   $("logText").hidden = false;
   $("logText").textContent =
-    (await (await fetch("/diagnostics")).text()).slice(-8000) || "No entries.";
+    (await (await fetch("/diagnostics")).text()).slice(-8000) || tr("No entries.");
   $("logText").scrollTop = $("logText").scrollHeight;
 };
 $("ntp").onclick = () => {
-  $("clockCheck").textContent = "Checking UTC…";
+  uiText("clockCheck", () => tr("Checking UTC…"));
   send("clock");
 };
 function fillStation() {
@@ -53,7 +53,7 @@ async function saveOption(key, value) {
     method: "POST",
     headers: { "X-SimpSDR": "1", "X-Settings": value },
   });
-  if (!r.ok) throw new Error("Could not save settings.");
+  if (!r.ok) throw new Error(tr("Could not save settings."));
 }
 $("stationForm").onsubmit = async (e) => {
   e.preventDefault();
@@ -65,11 +65,11 @@ $("stationForm").onsubmit = async (e) => {
         const parts = s
           .trim()
           .match(/^([01]?\d|2[0-3]):([0-5]\d)\s+(40|20|15|10)m?$/i);
-        if (!parts) throw new Error("Use HH:MM followed by the band.");
+        if (!parts) throw new Error(tr("Use HH:MM followed by the band."));
         return +parts[1] * 60 + +parts[2] + ":" + parts[3];
       });
     if (new Set(times.map((t) => t.split(":")[0])).size !== times.length)
-      throw new Error("Select one band per minute.");
+      throw new Error(tr("Select one band per minute."));
     await saveOption(
       "options",
       [
@@ -100,24 +100,23 @@ $("calibrate").onclick = () => {
 function summary(a) {
   lastHealth = a;
   measured = a[7] ? Number(a[7]) : null;
-  $("drift").textContent =
-    measured !== null
-      ? referenceHz + " Hz reference · " + a[7] + " Hz error"
-      : "Use a stable reference in the passband within 50 Hz of its expected frequency.";
+  uiText("drift", () => measured !== null
+      ? tr("{0} Hz reference · {1} Hz error", referenceHz, a[7])
+      : tr("Use a stable reference in the passband within 50 Hz of its expected frequency."));
   $("calibrate").disabled =
     remote ||
     measured === null ||
     !referenceHz ||
     +$("reference").value !== referenceHz;
-  $("metrics").textContent = [
-    "Input overflows     " + a[1],
-    "Peak decoder queue  " + a[2] + " / 50 blocks",
-    "Decoder restarts    " + a[3],
-    "PLL relocks         " + a[4],
-    "Web sessions        " + a[5],
-    "Audio listeners     " + a[6] + " / 8",
+  uiText("metrics", () => [
+    tr("Input overflows     ") + a[1],
+    tr("Peak decoder queue  ") + a[2] + tr(" / 50 blocks"),
+    tr("Decoder restarts    ") + a[3],
+    tr("PLL relocks         ") + a[4],
+    tr("Web sessions        ") + a[5],
+    tr("Audio listeners     ") + a[6] + " / 8",
     $("drift").textContent,
-  ].join("\n");
+  ].join("\n"));
   $("healthBtn").classList.toggle(
     "warn",
     +a[1] > 0 || +a[2] > 25 || +a[3] > 0 || +a[4] > 0,
@@ -131,7 +130,7 @@ function toolEvent(a) {
     case "boot":
       measured = null;
       lastHealth = [];
-      $("metrics").textContent = "Waiting for samples";
+      uiText("metrics", () => tr("Waiting for samples"));
       $("calibrate").disabled = true;
       return false;
     case "validation":
@@ -139,7 +138,7 @@ function toolEvent(a) {
       $("contestCq").checked = a[2] === "1";
       $("clusterCq").checked = a[3] === "1";
       $("aging").value = a[4];
-      $("callCount").textContent = Number(a[5]).toLocaleString() + " master calls";
+      uiText("callCount", () => tr("{0} master calls", Number(a[5]).toLocaleString()));
       $("callLevel").onchange();
       for (const t of tracks.values()) if (t.row) setLabels(t, "");
       markers();
@@ -149,14 +148,17 @@ function toolEvent(a) {
       summary(a);
       break;
     case "links":
-      $("linkStatus").textContent = [
-        "Hamlib " + (+a[1] < 0 ? "port busy" : +a[1] || "off"),
-        a[3] + " clients",
-        "WSJT-X " + (+a[2] < 0 ? "unavailable" : +a[2] || "off"),
-      ].join(" · ");
+      uiText("linkStatus", () => [
+        "Hamlib " + (+a[1] < 0 ? tr("port busy") : +a[1] || tr("off")),
+        tr("{0} clients", a[3]),
+        "WSJT-X " + (+a[2] < 0 ? tr("unavailable") : +a[2] || tr("off")),
+      ].join(" · "));
       break;
     case "clock":
-      $("clockCheck").textContent = a[1];
+      uiText("clockCheck", () => a[1]
+        .replace(/^([+-]\d+) ms UTC offset/, (_, ms) => tr("{0} ms UTC offset", ms))
+        .replace(" · Check system clock", tr(" · Check system clock"))
+        .replace("NTP unavailable", tr("NTP unavailable")));
       $("clockCheck").classList.toggle("warn", a[1].includes("Check"));
       break;
     case "options":
@@ -168,15 +170,22 @@ function toolEvent(a) {
       }
       referenceHz = +a[4];
       break;
-    case "record":
+    case "record": {
       recording = a[1] === "1";
       $("recFormat").disabled = recording;
       $("recordBtn").setAttribute("aria-pressed", String(recording));
       $("recordBtn").textContent = recording ? "■ " + a[3] + "s" : "● IQ";
-      $("recordInfo").textContent = a[2] + " · " + a[3] + " s";
+      const recordMessage = () => {
+        if (a[2].startsWith("Saved ")) return tr("Saved {0}", a[2].slice(6));
+        if (a[2].startsWith("Recording failed: "))
+          return tr("Recording failed: {0}", a[2].slice("Recording failed: ".length));
+        return tr(a[2]);
+      };
+      uiText("recordInfo", () => recordMessage() + " · " + a[3] + " s");
       $("recordStatus").hidden = recording || a[2].startsWith("Saved ");
-      $("recordStatus").title = $("recordStatus").textContent = a[2];
+      uiText("recordStatus", () => ($("recordStatus").title = recordMessage()));
       break;
+    }
     case "decoder":
     case "display":
       restoreView(a);
@@ -354,7 +363,7 @@ function stopAudio() {
   audioContext?.close();
   audioContext = null;
   volumeNode = null;
-  $("audioBtn").textContent = "Listen";
+  uiText("audioBtn", () => tr("Listen"));
   $("audioBtn").setAttribute("aria-pressed", "false");
 }
 async function playAudio() {
@@ -370,7 +379,7 @@ async function playAudio() {
       300,
       Math.min(1200, Math.round(+$("tone").value || 650)),
     );
-    $("audioBtn").textContent = "Mute";
+    uiText("audioBtn", () => tr("Mute"));
     $("audioBtn").setAttribute("aria-pressed", "true");
     await context.resume();
     const response = await fetch("/listen/" + tone + "/" + $("widthHz").value, {
@@ -408,7 +417,7 @@ async function playAudio() {
   } catch (e) {
     if (!stream.signal.aborted)
       $("error").textContent =
-        "Listening unavailable. Check the selected carrier and audio device.";
+        tr("Listening unavailable. Check the selected carrier and audio device.");
   } finally {
     if (audioStream === stream) stopAudio();
   }
@@ -442,7 +451,7 @@ function showSpots() {
           s.toUpperCase().includes(q) &&
           (!mode || s.includes(" " + mode + " ")),
       )
-      .join("\n") || "No matching spots";
+      .join("\n") || tr("No matching spots");
 }
 $("spotSearch").oninput = $("spotMode").onchange = showSpots;
 $("spotRefresh").onclick = async () => {
@@ -520,9 +529,8 @@ function clusterClients(a) {
   if ([...$("clients").options].some((o) => o.value === old))
     $("clients").value = old;
   $("disconnect").disabled = !$("clients").value;
-  $("rbnState").textContent =
-    a[11] || (a[9] ? a[9] + " · " + a[10] + " · Listening" : "Off");
-  $("rbnBtn").textContent = a[9] ? "Stop feed" : "Start feed";
+  uiText("rbnState", () => a[11] || (a[9] ? a[9] + " · " + a[10] + " · " + tr("Listening") : tr("Off")));
+  uiText("rbnBtn", () => a[9] ? tr("Stop feed") : tr("Start feed"));
 }
 $("rbnBtn").onclick = async () => {
   try {
@@ -533,35 +541,35 @@ $("rbnBtn").onclick = async () => {
         : $("rbnCall").value.trim() + " " + $("rbnGrid").value.trim(),
     );
   } catch {
-    $("rbnState").textContent = "Check callsign and Maidenhead grid.";
+    uiText("rbnState", () => tr("Check callsign and Maidenhead grid."));
   }
 };
 $("disconnect").onclick = () => saveOption("disconnect", $("clients").value);
 
 $("callLevel").onchange = () => {
-  $("callHelp").textContent = [
-    "One clear copy of any plausible call.",
-    "One clear copy for a listed call, two for an unlisted call.",
-    "One clear copy for a listed call, three for an unlisted call.",
-    "Two clear copies and a match in the master list.",
-  ][+$("callLevel").value];
+  uiText("callHelp", () => [
+    tr("One clear copy of any plausible call."),
+    tr("One clear copy for a listed call, two for an unlisted call."),
+    tr("One clear copy for a listed call, three for an unlisted call."),
+    tr("Two clear copies and a match in the master list."),
+  ][+$("callLevel").value]);
 };
 $("applyCalls").onclick = async () => {
   if (!$("aging").reportValidity() || !$("aging").value) return;
   try {
     await saveOption("calls", [$("callLevel").value, +$("contestCq").checked,
       +$("clusterCq").checked, $("aging").value].join("/"));
-    $("callInfo").textContent = "Validation settings applied.";
+    $("callInfo").textContent = tr("Validation settings applied.");
   } catch (e) { $("callInfo").textContent = e.message; }
 };
 async function changeCalls(value, body) {
-  $("callInfo").textContent = "Updating callsign database…";
+  $("callInfo").textContent = tr("Updating callsign database…");
   try {
     const r = await fetch("/calls/file", {
       method: "POST", headers: { "X-SimpSDR": "1", "X-Settings": value }, body,
     });
-    if (!r.ok) throw new Error(value === "update" ? "SCP update unavailable. Check your connection and exit demo mode." : "Use a readable callsign list up to 16 MiB.");
-    $("callInfo").textContent = "Callsign database updated.";
+    if (!r.ok) throw new Error(value === "update" ? tr("SCP update unavailable. Check your connection and exit demo mode.") : tr("Use a readable callsign list up to 16 MiB."));
+    $("callInfo").textContent = tr("Callsign database updated.");
   } catch (e) { $("callInfo").textContent = e.message; }
 }
 $("importCalls").onclick = () => $("callFile").click();

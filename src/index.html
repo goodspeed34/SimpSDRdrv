@@ -219,6 +219,14 @@
       width: 100%;
       text-align: left;
     }
+    [data-language]::before {
+      content: "";
+      display: inline-block;
+      width: 1.5em;
+    }
+    [data-language][aria-checked="true"]::before {
+      content: "✓";
+    }
     .menu kbd {
       float: right;
     }
@@ -1052,6 +1060,14 @@
         </div>
       </div>
       <div>
+        <button id="languageMenu">Language</button>
+        <div class="menu" role="menu" aria-labelledby="languageMenu">
+          <button role="menuitemradio" data-language="system">Follow system</button>
+          <button role="menuitemradio" data-language="en" lang="en">English</button>
+          <button role="menuitemradio" data-language="zh-CN" lang="zh-CN">简体中文</button>
+        </div>
+      </div>
+      <div>
         <button>Help</button>
         <div class="menu">
           <button id="guide">Connect an SDR client…</button
@@ -1572,6 +1588,7 @@
   <script>
     const $ = (id) => document.getElementById(id),
       utc = () => new Date().toISOString().slice(11, 19);
+    /* LANGUAGE_JS */
     const decoderWindow = location.hash.startsWith("#decoder-");
     if (decoderWindow) {
       document.body.classList.add("decoder");
@@ -1597,7 +1614,7 @@
       if (popup) popup.focus();
       else
         $("error").textContent =
-          "Allow pop-ups for this local page to open the decoder.";
+          tr("Allow pop-ups for this local page to open the decoder.");
     }
     function clock() {
       $("utc").textContent = utc() + " UTC";
@@ -1821,7 +1838,7 @@
         if (!r.ok) throw Error();
       } catch {
         $("error").textContent =
-          "Command failed. Check the receiver connection.";
+          tr("Command failed. Check the receiver connection.");
       }
     }
     let running = false,
@@ -1852,27 +1869,27 @@
       const local = $("owner").value === "0";
       $("owner").setAttribute("aria-pressed", String(local));
       $("owner").title = local
-        ? "Driver locked. Click to allow client tuning"
-        : "Client tuning allowed. Click to lock to driver";
-      $("ownerText").textContent = local ? "Locked" : "Client";
-      $("ownerLabel").textContent = remote ? "Client tuning" : "Driver tuning";
+        ? tr("Driver locked. Click to allow client tuning")
+        : tr("Client tuning allowed. Click to lock to driver");
+      $("ownerText").textContent = local ? tr("Locked") : tr("Client");
+      $("ownerLabel").textContent = remote ? tr("Client tuning") : tr("Driver tuning");
       $("server").classList.toggle("running", running);
       $("server").textContent = running
-        ? "■ Stop SpyServer"
-        : "▶ Start SpyServer";
+        ? tr("■ Stop SpyServer")
+        : tr("▶ Start SpyServer");
       $("serverMenu").textContent = running
-        ? "Stop SpyServer"
-        : "Start SpyServer";
+        ? tr("Stop SpyServer")
+        : tr("Start SpyServer");
       $("driverMenu").textContent =
-        ($("owner").value === "0" ? "✓ " : "") + "Lock to SimpSDRdrv";
+        ($("owner").value === "0" ? "✓ " : "") + tr("Lock to SimpSDRdrv");
       $("clientMenu").textContent =
-        ($("owner").value === "1" ? "✓ " : "") + "Client controls tuning";
+        ($("owner").value === "1" ? "✓ " : "") + tr("Client controls tuning");
       $("atten").classList.toggle("active", $("pad").value === "20");
       $("padMenu").textContent =
-        ($("pad").value === "20" ? "✓ " : "") + "20 dB attenuator";
+        ($("pad").value === "20" ? "✓ " : "") + tr("20 dB attenuator");
       $("skimMenu").textContent = $("skimToggle").textContent = decoding
-        ? "Stop decoding"
-        : "Start decoding";
+        ? tr("Stop decoding")
+        : tr("Start decoding");
     }
     let reportSettings = ["report", "", "", "0", "0", "0", "0"];
     function reportFields() {
@@ -1886,17 +1903,17 @@
       reportSettings = a;
       if (changed) reportFields();
       const psk = a[3] === "1", wspr = a[4] === "1", demo = a[5] === "1";
-      $("reportMenu").textContent = (psk || wspr ? "✓ " : "") + "Spot reporting…";
+      uiText("reportMenu", () => (psk || wspr ? "✓ " : "") + tr("Spot reporting…"));
       $("reportStop").hidden = !(psk || wspr);
-      $("pskCount").textContent = psk
-        ? (Number(a[7]) || 0) + " queued · " + (a[8] || 0) + " sent by UDP"
-        : "Off · Sends a batch every five minutes or when full.";
-      $("wsprCount").textContent = wspr
-        ? (a[9] || 0) + " confirmed by WSPRnet" : "Off · Uploads after each two-minute decode.";
-      $("reportState").textContent = demo ? "Demo mode · Public uploads blocked."
-        : psk || wspr ? "Enabled for " + a[1] + " · " + a[2] : "Public reporting is off.";
+      uiText("pskCount", () => psk
+        ? tr("{0} queued · {1} sent by UDP", Number(a[7]) || 0, a[8] || 0)
+        : tr("Off · Sends a batch every five minutes or when full."));
+      uiText("wsprCount", () => wspr
+        ? tr("{0} confirmed by WSPRnet", a[9] || 0) : tr("Off · Uploads after each two-minute decode."));
+      uiText("reportState", () => demo ? tr("Demo mode · Public uploads blocked.")
+        : psk || wspr ? tr("Enabled for {0} · {1}", a[1], a[2]) : tr("Public reporting is off."));
       const failures = Number(a[6]) + Number(a[10] || 0);
-      $("reportFailure").textContent = failures ? failures + " failed or dropped. " + (a[11] || "") : "";
+      uiText("reportFailure", () => failures ? tr("{0} failed or dropped. ", failures) + (a[11] || "") : "");
     }
     $("reportMenu").onclick = () => {
       reportFields();
@@ -1916,13 +1933,13 @@
         const r = await fetch("/report", { method: "POST",
           headers: {"X-SimpSDR":"1","X-Station":value} });
         if (r.status === 400) {
-          $("reportError").textContent = "Enter a valid callsign and a four- or six-character Maidenhead grid.";
+          $("reportError").textContent = tr("Enter a valid callsign and a four- or six-character Maidenhead grid.");
           return;
         }
         if (!r.ok) throw Error();
         $("reportDialog").close();
       } catch {
-        $("reportError").textContent = "Could not update reporting. Check the connection.";
+        $("reportError").textContent = tr("Could not update reporting. Check the connection.");
       }
     }
     $("reportForm").onsubmit = (e) => { e.preventDefault(); setReports(false); };
@@ -1932,19 +1949,19 @@
       dx = a;
       clusterClients(a);
       const on = a[1] === "1";
-      const address =
-        (a[2] === "1" ? "All IPv4 interfaces" : "127.0.0.1") + ":" + a[3];
-      const summary = on
-        ? a[5] + " connected · " + a[6] + " spots"
+      const address = () =>
+        (a[2] === "1" ? tr("All IPv4 interfaces") : "127.0.0.1") + ":" + a[3];
+      const summary = () => on
+        ? tr("{0} connected · {1} spots", a[5], a[6])
         : a[7]
-          ? "Port unavailable"
-          : "Stopped";
-      $("clusterStatus").textContent = "DX Cluster · " + summary;
-      $("clusterStatus").title = on ? address : a[7];
+          ? tr("Port unavailable")
+          : tr("Stopped");
+      uiText("clusterStatus", () => "DX Cluster · " + summary());
+      $("clusterStatus").title = on ? address() : a[7];
       $("clusterStatus").classList.toggle("running", on);
-      $("clusterAddress").textContent = (on ? address + " · " : "") + summary;
-      $("clusterToggle").textContent = on ? "Stop cluster" : "Start cluster";
-      $("clusterApply").textContent = on ? "Apply settings" : "Start cluster";
+      uiText("clusterAddress", () => (on ? address() + " · " : "") + summary());
+      uiText("clusterToggle", () => on ? tr("Stop cluster") : tr("Start cluster"));
+      uiText("clusterApply", () => on ? tr("Apply settings") : tr("Start cluster"));
       $("clusterStop").hidden = !on;
       $("clusterError").textContent = a[7];
       $("clusterLast").textContent = a[8];
@@ -1983,8 +2000,7 @@
       running = a[1] !== "Stopped";
       peer = ["Streaming", "Connected"].includes(a[1]);
       $("owner").value = a[2];
-      $("endpoint").textContent =
-        "SpyServer · " + a[1] + (running ? "   " + a[3] : "");
+      uiText("endpoint", () => "SpyServer · " + tr(a[1]) + (running ? "   " + a[3] : ""));
       $("endpoint").classList.toggle("running", running);
       $("error").textContent = a[4] || "";
       controls();
@@ -2080,7 +2096,7 @@
       send("skim/" + Number(!decoding));
     function layout() {
       $("waterMenu").textContent =
-        ($("water").hidden ? "" : "✓ ") + "Waterfall";
+        ($("water").hidden ? "" : "✓ ") + tr("Waterfall");
       if (decoderWindow) {
         renderDetail();
         cwChart.sync();
@@ -2214,7 +2230,7 @@
       if (mode !== "CW" && decoderWindow && audioStream) stopAudio();
       selected = mode;
       if (decoderWindow) {
-        document.title = "SimpSDRdrv · " + mode + " decoder";
+        document.title = "SimpSDRdrv · " + tr("{0} decoder", mode);
         if (location.hash !== "#decoder-" + mode)
           history.replaceState(null, "", "#decoder-" + mode);
       }
@@ -2230,11 +2246,10 @@
       syncLevels();
       if (changed && !cw) waterfall($("fall"), mode, true);
       if (!cw) {
-        $("detailTitle").textContent = mode + " spectrum";
+        uiText("detailTitle", () => tr("{0} spectrum", mode));
         $("dial").textContent = (modeDial(mode) / 1e6).toFixed(4) + " MHz USB";
 
-        $("period").textContent =
-          { FT8: "15 s", FT4: "7.5 s", WSPR: "120 s" }[mode] + " slots";
+        uiText("period", () => tr("{0} slots", { FT8: "15 s", FT4: "7.5 s", WSPR: "120 s" }[mode]));
         filterMessages();
       } else follow();
       layout();
@@ -2275,7 +2290,7 @@
       r.cells[1].textContent = call || "—";
       r.cells[1].title = t.labels.map(([name,,,kind]) => [kind,name].filter(Boolean).join(" ")).join(" · ");
       r.cells[4].textContent = entity(call, regions);
-      r.cells[5].textContent = call ? copies + (known === "1" ? " · master" : "") : "—";
+      r.cells[5].textContent = call ? copies + (known === "1" ? tr(" · master") : "") : "—";
       r.classList.toggle("wanted", isWanted(call));
     }
     function isWanted(call){
@@ -2326,7 +2341,7 @@
         line.style.left = x + "px";
         line.onclick = () => lock(t);
         line.title =
-          (name || "CW carrier") + (t.wpm ? " · " + t.wpm + " WPM" : "");
+          (name || tr("CW carrier")) + (t.wpm ? " · " + t.wpm + " WPM" : "");
         if (name && lane >= 0) {
           lanes[lane].push([left, left + size]);
           const b = line.firstChild || document.createElement("button");
@@ -2344,12 +2359,12 @@
       cwChart.update();
       soundControls();
       $("count").textContent =
-        tracks.size + (tracks.size === 1 ? " track" : " tracks") + " · Vail";
+        tracks.size + (tracks.size === 1 ? tr(" track") : tr(" tracks")) + " · Vail";
       $("cwTitle").textContent = locked
-        ? (locked.confirmed ? "Locked · " : "Following · ") +
+        ? ((locked.confirmed ? tr("Locked") : tr("Following")) + " · ") +
           (locked.freq / 1000).toFixed(3) +
           " kHz"
-        : "No signal selected";
+        : tr("No signal selected");
       $("cwInfo").textContent = locked
         ? [
             locked.call, entity(locked.call, regions),
@@ -2357,15 +2372,15 @@
             locked.wpm ? locked.wpm + " WPM" : "",
             !live(locked)
               ? locked.text
-                ? "Signal paused"
-                : "Waiting for signal"
+                ? tr("Signal paused")
+                : tr("Waiting for signal")
               : document.activeElement === $("transcript")
-                ? "Reading snapshot"
-                : "Following",
+                ? tr("Reading snapshot")
+                : tr("Following"),
           ]
             .filter(Boolean)
             .join("  ·  ")
-        : "Click a trace or bandmap label to follow its transcript";
+        : tr("Click a trace or bandmap label to follow its transcript");
       const box = $("transcript");
       if (
         locked &&
@@ -2517,6 +2532,18 @@
       follow();
       markers();
     }, 2000);
+    function modeLabel(b) {
+      const m = b.dataset.mode;
+      if (!m) {
+        b.textContent = tr("Review firmware");
+        return;
+      }
+      const on = active.includes(m), i = modes.indexOf(m);
+      b.textContent = active.includes(m + "!") ? tr("{0} failed", m) : on ? m : tr("Tune {0}", m);
+      b.title = i ? plan[i] / 1000 + " kHz USB"
+        : on ? "Vail CW " + cwRange.map((f) => f / 1000).join("–") + " kHz"
+        : tr("Tune to the CW band");
+    }
     function state(a) {
       $("relock").disabled = a[0] !== "live";
       $("recordBtn").disabled = !["live","demo"].includes(a[0]);
@@ -2524,13 +2551,13 @@
       const live = ["live", "demo"].includes(a[0]);
       $("controls").disabled = !live;
       $("state").className = live ? "live" : "";
-      $("state").textContent = live
+      uiText("state", () => live
         ? a[0] === "demo"
-          ? "Demo"
-          : "Receiving"
+          ? tr("Demo")
+          : tr("Receiving")
         : a[0] === "boot"
-          ? "Bootloader"
-          : "Disconnected";
+          ? tr("Bootloader")
+          : tr("Disconnected"));
       $("focus").replaceChildren();
       clearCW();
       clearReports();
@@ -2554,21 +2581,20 @@
         controls();
         $("prefs").close();
         $("bpf").textContent = "";
-        $("help").textContent = "Automatic mode selection";
-        $("notice").textContent =
-          a[0] === "boot" ? "RP2040 boot drive detected" : a[1];
+        uiText("help", () => tr("Automatic mode selection"));
+        uiText("notice", () => a[0] === "boot" ? tr("RP2040 boot drive detected") : tr(a[1].trim()));
         draw([]);
         if (!decoderWindow && a[0] === "boot") {
           ticket = a[1];
           if (!$("boot").open) $("boot").showModal();
           const b = document.createElement("button");
-          b.textContent = "Review firmware";
+          b.textContent = tr("Review firmware");
           b.onclick = () => $("boot").showModal();
           $("focus").append(b);
         }
         return;
       }
-      $("notice").textContent = "";
+      uiText("notice", () => "");
       hz = +a[1];
       rate = +a[2];
       active = a[5].trim().split(" ").filter(Boolean);
@@ -2577,10 +2603,9 @@
       const available = active.find((m) => modes.includes(m));
       $("panels").hidden = !decoderWindow || !available;
       if (decoderWindow && decoding && !available)
-        $("notice").textContent = "No decoder in range. Select a mode to tune.";
+        uiText("notice", () => tr("No decoder in range. Select a mode to tune."));
       if (decoderWindow && !decoding)
-        $("notice").textContent =
-          "Decoding stopped. Click Start decoding to resume.";
+        uiText("notice", () => tr("Decoding stopped. Click Start decoding to resume."));
       $("bpf").textContent =
         "BPF " +
         (+a[4] ||
@@ -2596,32 +2621,29 @@
       for (const b of $("bands").children)
         b.classList.toggle("active", +b.dataset.hz === plan[0]);
       if (decoding)
-        modes.forEach((m, i) => {
-          const b = document.createElement("button"),
-            on = active.includes(m),
-            bad = active.includes(m + "!");
+        modes.forEach((m) => {
+          const b = document.createElement("button");
           b.dataset.mode = m;
-          b.textContent = bad ? m + " failed" : on ? m : "Tune " + m;
-          b.className = on ? "" : "away";
-          b.title = i ? plan[i] / 1000 + " kHz USB"
-            : on ? "Vail CW " + cwRange.map((f) => f / 1000).join("–") + " kHz"
-            : "Tune to the CW band";
+          b.className = active.includes(m) ? "" : "away";
+          modeLabel(b);
           b.onclick = () => choose(m);
           $("focus").append(b);
         });
       controls();
-      $("help").textContent = !decoding
-        ? "Decoding stopped"
-        : active.filter((m) => modes.includes(m)).length + " modes running";
+      uiText("help", () => !decoding
+        ? tr("Decoding stopped")
+        : tr("{0} modes running", active.filter((m) => modes.includes(m)).length));
       const target = active.includes(pendingMode) ? pendingMode : selected;
       if (active.includes(target)) pendingMode = null;
       view(active.includes(target) ? target : available || target);
     }
     controls();
     /* TOOLS_JS */
+    applyLanguage("system");
     const events = new EventSource("/events");
     events.onmessage = (e) => {
       const a = e.data.split("|");
+      if (a[0] === "language") return applyLanguage(a[1]);
       if (toolEvent(a)) return;
       if (a[0] === "history") {
         decode(a.slice(2), Number(a[1]));
@@ -2643,7 +2665,7 @@
       }
       if (a[0] === "pll") {
         $("pll").hidden = !a[1];
-        $("pll").textContent = "PLL " + a[1].toLowerCase();
+        uiText("pll", () => "PLL " + tr(a[1]).toLowerCase());
         $("pll").className = a[1] === "Locked" ? "" : "warn";
       } else if (a[0] === "report") reportStatus(a);
       else if (a[0] === "cluster") cluster(a);

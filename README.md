@@ -131,6 +131,8 @@ One V7 captures 96 kHz at a time. The 15 m alternate center of 21.114 MHz covers
 
 Press F to tune or Ctrl+, for receiver settings. The View menu controls the waterfall, decoder window and layout reset.
 
+Choose **Language → Follow system** (the default), **English** or **简体中文**. Follow system uses the browser or desktop WebView locale and falls back to English for unsupported languages. Changes apply to all open receiver and decoder windows. The receiver saves the choice across restarts except in demo mode.
+
 ## Spectrum, listening and decode tools
 
 - Scroll over the spectrum or waterfall to zoom around the pointer. Drag to pan. Click the zoom factor or double-click the plot to restore the full bandwidth. Above 4× the display requests the 10 Hz FFT. **Peak** holds maxima until turned off or retuned. **View → Spectrum and waterfall** controls trace averaging, scroll speed, palette, highlight rules and optional click tuning. A center change affects every connected user.

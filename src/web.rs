@@ -395,6 +395,17 @@ fn route(headers: &str, host: &str, tx: &SyncSender<Action>, hub: &Hub) -> u16 {
                 hub.configure(opts);
                 return 204;
             }
+            if first == "POST /language HTTP/1.1" {
+                let Some(value @ ("system" | "en" | "zh-CN")) = field("X-Settings") else {
+                    return 400;
+                };
+                if !hub.0.lock().unwrap().demo && crate::settings::save("language", value).is_err()
+                {
+                    return 500;
+                }
+                hub.status(format!("language|{value}"));
+                return 204;
+            }
             for key in ["display", "decoder"] {
                 if first == format!("POST /{key} HTTP/1.1") {
                     let value = field("X-Settings").unwrap_or("");
@@ -516,6 +527,7 @@ fn handle(
             out,
             "{ok}Content-Type: text/html; charset=utf-8\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'\r\n\r\n{}",
             include_str!("index.html")
+                .replace("/* LANGUAGE_JS */", include_str!("language.js"))
                 .replace("/* RESULTS_JS */", include_str!("results.js"))
                 .replace("/* CW_JS */", include_str!("cw.js"))
                 .replace("/* TOOLS_JS */", include_str!("tools.js"))

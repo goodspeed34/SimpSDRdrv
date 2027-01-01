@@ -31,6 +31,7 @@ async function test() {
       env,
     });
     const context = await browser.newContext({
+      locale: "en-US",
       viewport: { width: 1120, height: 720 },
     });
     context.setDefaultTimeout(6000);
@@ -60,6 +61,26 @@ async function test() {
       return lines.map((l) => l.trim().split(/\s+/)[0]);
     }
     const before = workers();
+    const chooseLanguage = async (value, lang) => {
+      await main.click("#languageMenu");
+      await main.click(`[data-language="${value}"]`);
+      await main.waitForSelector(
+        `html[lang="${lang}"] [data-language="${value}"][aria-checked="true"]`,
+        { state: "attached" },
+      );
+    };
+    assert.equal(await main.getAttribute('[data-language="system"]', "aria-checked"), "true");
+    const chinese = await browser.newPage({ locale: "zh-CN" });
+    await chinese.goto(url);
+    await chinese.waitForSelector('html[lang="zh-CN"] #focus button');
+    assert.equal(await chinese.textContent("#languageMenu"), "语言");
+    await chooseLanguage("en", "en");
+    await chinese.waitForSelector('html[lang="en"]');
+    await chinese.reload();
+    await chinese.waitForSelector('html[lang="en"] #focus button');
+    await chooseLanguage("system", "en");
+    await chinese.waitForSelector('html[lang="zh-CN"]');
+    await chinese.close();
     await main.waitForSelector("#scaleAuto:enabled");
     assert.equal(await main.locator("#scale").count(), 0);
     const limits = (page) =>
@@ -145,6 +166,11 @@ async function test() {
       main.waitForEvent("popup"),
       main.click('#focus [data-mode="CW"]'),
     ]);
+    await chooseLanguage("zh-CN", "zh-CN");
+    await cw.waitForSelector('html[lang="zh-CN"] #cwFall');
+    assert.equal(await cw.textContent("#audioBtn"), "监听");
+    assert.equal(await main.textContent("#skimMenu"), "停止解码");
+    assert.equal(await main.getAttribute("#gear", "aria-label"), "接收机设置");
     const second = await context.newPage();
     await second.goto(url + "#decoder-CW");
     await second.waitForFunction(
@@ -156,6 +182,10 @@ async function test() {
     await second.waitForFunction(
       () => reportSettings.slice(1, 5).join() === ",,0,0",
     );
+    await second.waitForSelector('html[lang="zh-CN"] #cwFall');
+    await chooseLanguage("system", "en");
+    await cw.waitForSelector('html[lang="en"] #cwFall');
+    assert.equal(await main.textContent("#skimMenu"), "Stop decoding");
     await cw.waitForSelector("#cwFall");
     await cw.evaluate(() => cwChart.reveal(7029500));
     await cw.waitForFunction(() => {

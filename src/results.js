@@ -125,8 +125,8 @@ function filterMessages() {
   $("rxPane").hidden = $("ftOptions").hidden = $("bandTitle").hidden = wspr;
   $("gridOption").hidden = !wspr;
   $("bandHead").textContent = wspr
-    ? "UTC    dB   DT     Freq     Drift  Call          Grid    dBm    km"
-    : "  UTC   dB   DT Freq    Message";
+    ? tr("UTC    dB   DT     Freq     Drift  Call          Grid    dBm    km")
+    : tr("  UTC   dB   DT Freq    Message");
   $("rxHead").textContent = $("bandHead").textContent;
   $("rxHz").value = rx[selected] ?? 1500;
   const me = $("myCall").value.trim().toUpperCase();
@@ -160,7 +160,7 @@ function filterMessages() {
       el.textContent = line.trimEnd();
       el.className = mine ? "mine" : cq ? "cq" : "";
       if (!wspr) {
-        el.title = "Double-click to set Rx frequency";
+        el.title = tr("Double-click to set Rx frequency");
         el.ondblclick = () => listen(offset);
       }
       return el;
