@@ -15,6 +15,7 @@ const $ = (id) =>
   });
 const context = vm.createContext({
   $,
+  tr: (text) => text, // English labels in this isolated formatter test.
   decoderWindow: false,
   replaying: true,
   selected: "FT8",
