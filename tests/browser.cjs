@@ -136,11 +136,15 @@ async function test() {
     await main.click('#menus > div > button:text-is("Receiver")');
     await main.click("#stationMenu");
     await main.fill("#reference", "7029500");
+    assert(await main.isChecked("#iqProfile"));
+    assert(!(await main.isChecked("#iqBalance")));
+    await main.uncheck("#iqProfile");
     await main.check("#iqBalance");
     await main.click("#stationForm button.primary");
     await main.waitForFunction(
       () => measured !== null && Math.abs(measured) < 0.1,
     );
+    await main.waitForFunction(() => stationOptions[6] === "0");
     await main.selectOption("#recFormat", "2");
     await main.click("#recordBtn");
     await main.waitForFunction(

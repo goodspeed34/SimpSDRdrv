@@ -2,6 +2,7 @@
 
 mod balance;
 mod boot;
+mod calibration;
 mod capture;
 mod cluster;
 mod cw;
@@ -119,6 +120,14 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
             96000
         };
 
+        let filter = if prefs.filter == 0 {
+            [40, 20, 15, 10][band(lo)]
+        } else {
+            prefs.filter
+        };
+        let mut profile = r
+            .as_ref()
+            .map(|_| calibration::Calibration::new(prefs.hz, rate, filter));
         let mut balance = balance::Balance::default();
         let mut reference = balance::Reference::default();
         let mut options = hub.0.lock().unwrap().options.clone();
@@ -144,7 +153,14 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
         loop {
             if blocks.is_multiple_of(50) {
                 let next = hub.0.lock().unwrap().options.clone();
-                if options.reference != next.reference {
+                let change = options.bypass_profile != next.bypass_profile || options.iq != next.iq;
+                if change {
+                    balance = Default::default();
+                    if let Some(eq) = &mut profile {
+                        eq.reset();
+                    }
+                }
+                if change || options.reference != next.reference {
                     reference = Default::default();
                     reference_ticks = 0;
                     drift = None;
@@ -245,6 +261,11 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
                 hub.status(
                     "record|0|Recording stopped · Check disk space and write speed|0".into(),
                 );
+            }
+            if !options.bypass_profile
+                && let Some(eq) = &mut profile
+            {
+                eq.correct(&mut iq);
             }
             if options.iq {
                 balance.correct(&mut iq);
@@ -362,6 +383,10 @@ fn receive(r: Option<Radio>, prefs: &mut Settings, hub: &Hub, rx: &Receiver<Acti
                     }
                     audio = Some(Audio::open(rate)?);
                     monitor = pll::Monitor::default();
+                    if let Some(eq) = &mut profile {
+                        eq.reset();
+                    }
+                    balance = Default::default();
                     reset = false;
                     hub.pll("Locked");
                 }

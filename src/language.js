@@ -35,6 +35,7 @@ const simplifiedChinese = {
   "Locked": "已锁定",
   "Station and schedule": "电台与定时计划",
   "Signal correction": "信号校正",
+  "Calibrated IQ correction": "IQ 校准补偿",
   "Automatic IQ balance": "自动 IQ 平衡",
   "Reference carrier (Hz)": "参考载波 (Hz)",
   "Off": "关闭",

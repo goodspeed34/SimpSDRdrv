@@ -31,14 +31,15 @@ Select **WAV** or **FLAC** by the spectrum and click **● IQ**. The elapsed tim
 
 - WAV preserves stereo 32-bit floating-point samples. Allow about 46 MB/min at 96 kHz or 23 MB/min at 48 kHz.
 - FLAC stores signed 24-bit PCM. The conversion rounds the incoming float samples and clips to full scale. Compression is lossless for those integer samples. File size depends on the signal.
-- Both formats store I first and Q second, at the original sample rate, before automatic IQ correction. Filenames contain UTC start time and center in Hz. A retune or receiver reconfiguration opens a fresh file. Long recordings split after about 2 GB of uncompressed float data per segment. Check free space before unattended use.
+- Both formats store I first and Q second, at the original sample rate, before either IQ correction stage. Filenames contain UTC start time and center in Hz. A retune or receiver reconfiguration opens a fresh file. Long recordings split after about 2 GB of uncompressed float data per segment. Check free space before unattended use.
 - Recording stops on disconnect or if the disk falls behind. Stop recording before killing the process or shutting down the computer. An abrupt exit can leave an incomplete last segment. Recording never starts automatically on launch. There is no playback mode.
 
 ## Station, timing and receiver health
 
 Open **Receiver → Station and schedule**. Settings apply to the shared receiver and are saved on the receiver computer.
 
-- **Automatic IQ balance** estimates gain and quadrature mismatch over time. It operates on live samples for display, decoding and SpyServer. Leave it off when you need an untouched stream.
+- **Calibrated IQ correction** is on by default, including when loading older settings. Live reception uses the V7 bridge profile measured on board `5055207930C2AA9C` to suppress mirror signals before display, listening, decoding and SpyServer. It adds 512 samples of delay. Results can vary on other boards and outside measured bands. At 48 kS/s the driver uses the same profile at the corresponding frequency offsets. Demo mode skips the hardware profile.
+- **Automatic IQ balance** optionally estimates gain and quadrature mismatch over time after calibration. It defaults to off. Clear both boxes for an untouched live stream.
 - To estimate oscillator error, enter the frequency in Hz of a stable, known reference carrier inside the capture window. Start within 50 Hz of the expected frequency. A coherent nearby signal is required. Check the measured error before selecting **Apply correction**, which retunes the receiver. An unrelated carrier or a drifting transmitter can bias this measurement.
 - Enter daily UTC times and bands such as `00:00 40, 06:30 20, 15:00 15, 18:30 10`. Each entry selects the primary center during that minute, unless a SpyServer client owns tuning. Clear the field and save to disable. A band switch interrupts ongoing digital slots.
 - **Health** shows input overflow events, peak queued decoder blocks over the last update period, worker restarts, PLL relocks and connected viewers. An overflow counts one capture warning. The hardware does not supply an exact count of missing samples. Counters restart on USB reconnection. The diagnostic log rotates at about 500 KB with one previous copy.

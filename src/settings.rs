@@ -72,6 +72,7 @@ impl Settings {
 #[derive(Default, Clone, Debug, PartialEq)]
 pub struct Options {
     pub iq: bool,
+    pub bypass_profile: bool,
     pub rig: u16,
     pub udp: u16,
     pub reference: u32,
@@ -80,7 +81,7 @@ pub struct Options {
 impl Options {
     pub fn parse(text: &str) -> Option<Self> {
         let fields = text.split('/').collect::<Vec<_>>();
-        let [iq, rig, udp, reference, times] = fields.as_slice() else {
+        let [iq, rig, udp, reference, times, profile @ ..] = fields.as_slice() else {
             return None;
         };
         let port = |s: &str| s.parse::<u16>().ok().filter(|p| *p == 0 || *p >= 1024);
@@ -102,6 +103,11 @@ impl Options {
             return None;
         }
         Some(Self {
+            bypass_profile: match profile {
+                [] | ["1"] => false,
+                ["0"] => true,
+                _ => return None,
+            },
             iq: match *iq {
                 "0" => false,
                 "1" => true,
@@ -121,14 +127,21 @@ impl Options {
             .collect::<Vec<_>>()
             .join(",");
         format!(
-            "options|{}|{}|{}|{}|{schedule}",
-            self.iq as u8, self.rig, self.udp, self.reference
+            "options|{}|{}|{}|{}|{schedule}|{}",
+            self.iq as u8, self.rig, self.udp, self.reference, !self.bypass_profile as u8
         )
     }
 }
 #[cfg(test)]
 #[test]
 fn validation() {
+    assert_eq!(Options::default().event(), "options|0|0|0|0||1");
+    assert_eq!(Options::parse("0/0/0/0/"), Some(Options::default()));
+    assert_eq!(
+        Options::parse("1/0/0/0//0").unwrap().event(),
+        "options|1|0|0|0||0"
+    );
+    assert!(Options::parse("0/0/0/0//2").is_none());
     assert!(Options::parse("1/4532/2237/0/10:40,60:20").is_some());
     for v in [
         "1/53/2237/0/",

@@ -27,6 +27,7 @@ $("ntp").onclick = () => {
 };
 function fillStation() {
   const a = stationOptions;
+  $("iqProfile").checked = a[6] !== "0";
   $("iqBalance").checked = a[1] === "1";
   $("rigPort").value = +a[2] || "";
   $("udpPort").value = +a[3] || "";
@@ -78,6 +79,7 @@ $("stationForm").onsubmit = async (e) => {
         +$("udpPort").value,
         +$("reference").value,
         times.join(","),
+        +$("iqProfile").checked,
       ].join("/"),
     );
     $("stationDialog").close();

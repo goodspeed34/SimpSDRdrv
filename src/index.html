@@ -1132,6 +1132,7 @@
     <h2>Station and schedule</h2>
     <form id="stationForm">
       <fieldset><legend>Signal correction</legend>
+        <label><input id="iqProfile" type="checkbox" checked> Calibrated IQ correction</label>
         <label><input id="iqBalance" type="checkbox"> Automatic IQ balance</label>
         <div class="row"><label>Reference carrier (Hz) <input id="reference" type="number" min="4762000" max="90000000" placeholder="Off"></label>
         <button type="button" id="calibrate" disabled>Apply correction</button></div>
